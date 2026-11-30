@@ -3717,40 +3717,20 @@ app.get('/api/reports/pending-annual', auth(['admin', 'manager', 'ops']), async 
 
 app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
-    // Whole dataset — no month filter. Raw module names are mapped to the
-    // FINAL canonical names BEFORE aggregating: every person's numbers across
-    // all variants of a group are summed, then the SME is picked from those
-    // merged totals. Everything outside the final list becomes "Other Courses".
+    // Whole dataset — no month filter. Based on actual enrollments only.
+    // Raw module names are mapped to the FINAL canonical names BEFORE
+    // aggregating: a person's enrollments across all variants of a group are
+    // summed, then the person with the most enrollments becomes the SME.
+    // Everything outside the final list becomes "Other Courses".
     const [result, enrollmentResult] = await Promise.all([
       query(`
-        SELECT trim(x.module) AS module_name, x.user_id, MAX(x.person) AS person,
-               SUM(x.enrollments)::int AS enrollments,
-               SUM(x.nominations)::int AS nominations,
-               SUM(x.confirmed)::int AS confirmed
-        FROM (
-          SELECT e.course_name AS module, u.id AS user_id,
-                 COALESCE(u.name, 'Unassigned') AS person,
-                 1::int AS enrollments, 0::int AS nominations, 0::int AS confirmed
-          FROM enrollments e
-          LEFT JOIN users u ON u.id = e.sales_user_id
-          UNION ALL
-          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
-                 0::int, SUM(sn.tentative_count)::int, 0::int
-          FROM session_nominations sn
-          JOIN training_sessions ts ON ts.id = sn.session_id
-          LEFT JOIN users u ON u.id = sn.user_id
-          WHERE sn.tentative_count > 0
-          GROUP BY 1, 2, 3
-          UNION ALL
-          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
-                 0::int, 0::int, COUNT(*)::int
-          FROM session_enrollments se
-          JOIN training_sessions ts ON ts.id = se.session_id
-          LEFT JOIN users u ON u.id = se.user_id
-          GROUP BY 1, 2, 3
-        ) x
-        WHERE COALESCE(trim(x.module), '') <> ''
-        GROUP BY 1, 2
+        SELECT trim(e.course_name) AS module_name, e.sales_user_id,
+               COALESCE(NULLIF(u.name, ''), 'Unassigned') AS person,
+               COUNT(*)::int AS enrollments
+        FROM enrollments e
+        LEFT JOIN users u ON u.id = e.sales_user_id
+        WHERE COALESCE(trim(e.course_name), '') <> ''
+        GROUP BY 1, 2, 3
         ORDER BY 1, 2
       `),
       query(`
@@ -3779,18 +3759,17 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
       return finalName ? matchKey(finalName) : 'other';
     };
 
-    // key -> { module, is_canonical, is_other, variants:Set, nameCounts:Map, people:Map }
+    // key -> { module, is_canonical, is_other, variants:Set, people:Map }
     const groups = new Map();
     const ensureGroup = (key) => {
       if (!groups.has(key)) {
-        const finalName = [...MODULE_GROUPS].find((g) => matchKey(g.final) === key)?.final;
+        const finalName = MODULE_GROUPS.find((g) => matchKey(g.final) === key)?.final;
         groups.set(key, {
           key,
           module: finalName || 'Other Courses',
           is_canonical: Boolean(finalName),
           is_other: key === 'other',
           variants: new Set(),
-          nameCounts: new Map(),
           people: new Map(),
         });
       }
@@ -3800,19 +3779,15 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
       const raw = String(r.module_name || '').trim();
       const g = ensureGroup(groupKeyFor(raw));
       g.variants.add(raw);
-      g.nameCounts.set(raw, (g.nameCounts.get(raw) || 0) + 1);
-      const pid = r.user_id == null ? `na-${r.person}` : String(r.user_id);
+      const pid = r.sales_user_id == null ? `na-${r.person}` : String(r.sales_user_id);
       if (!g.people.has(pid)) {
         g.people.set(pid, {
-          user_id: r.user_id ?? null,
+          user_id: r.sales_user_id ?? null,
           name: r.person || 'Unassigned',
-          enrollments: 0, nominations: 0, confirmed: 0,
+          enrollments: 0,
         });
       }
-      const p = g.people.get(pid);
-      p.enrollments += Number(r.enrollments) || 0;
-      p.nominations += Number(r.nominations) || 0;
-      p.confirmed += Number(r.confirmed) || 0;
+      g.people.get(pid).enrollments += Number(r.enrollments) || 0;
     }
 
     // Enrolment-level details for the SME of each module.
@@ -3837,13 +3812,9 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
     }
 
     const modules = [...groups.values()].map((g) => {
-      if (!g.is_canonical && !g.is_other) {
-        g.module = [...g.nameCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || g.module;
-      }
-      const people = [...g.people.values()].map((p) => ({
-        ...p,
-        score: p.enrollments + p.nominations + p.confirmed,
-      })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      const people = [...g.people.values()]
+        .map((p) => ({ ...p }))
+        .sort((a, b) => b.enrollments - a.enrollments || a.name.localeCompare(b.name));
       people.forEach((p, i) => { p.is_sme = i === 0; });
       const sme = people[0] || {};
       const smePid = sme.user_id == null ? `na-${sme.name}` : String(sme.user_id);
@@ -3855,43 +3826,35 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
         is_other: g.is_other,
         variants: [...g.variants].sort((a, b) => a.localeCompare(b)),
         total_enrollments: people.reduce((n, p) => n + p.enrollments, 0),
-        total_nominations: people.reduce((n, p) => n + p.nominations, 0),
-        total_confirmed: people.reduce((n, p) => n + p.confirmed, 0),
         people,
         sme_user_id: sme.user_id ?? null,
         sme_name: sme.name || 'Unassigned',
-        sme_score: sme.score || 0,
         sme_enrollments: smeEnrollments,
         sme_enrollment_count: smeEnrollments.length,
       };
     }).sort((a, b) => (
       (a.is_other ? 1 : 0) - (b.is_other ? 1 : 0)
-      || (b.total_enrollments + b.total_nominations + b.total_confirmed)
-        - (a.total_enrollments + a.total_nominations + a.total_confirmed)
+      || b.total_enrollments - a.total_enrollments
+      || a.module.localeCompare(b.module)
     ));
 
     const peopleMap = new Map();
     for (const m of modules) {
       for (const p of m.people) {
         if (!peopleMap.has(p.user_id)) {
-          peopleMap.set(p.user_id, { user_id: p.user_id, name: p.name, enrollments: 0, nominations: 0, confirmed: 0, score: 0, modules: 0 });
+          peopleMap.set(p.user_id, { user_id: p.user_id, name: p.name, enrollments: 0, modules: 0 });
         }
         const agg = peopleMap.get(p.user_id);
         agg.enrollments += p.enrollments;
-        agg.nominations += p.nominations;
-        agg.confirmed += p.confirmed;
-        agg.score += p.score;
         agg.modules += 1;
       }
     }
-    const people = [...peopleMap.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    const people = [...peopleMap.values()].sort((a, b) => b.enrollments - a.enrollments || a.name.localeCompare(b.name));
 
     const summary = modules.reduce((a, m) => ({
       modules: a.modules + 1,
       enrollments: a.enrollments + m.total_enrollments,
-      nominations: a.nominations + m.total_nominations,
-      confirmed: a.confirmed + m.total_confirmed,
-    }), { modules: 0, enrollments: 0, nominations: 0, confirmed: 0 });
+    }), { modules: 0, enrollments: 0 });
 
     res.json({ summary, modules, people, canonical_modules: MODULE_GROUPS.length });
   } catch (e) {

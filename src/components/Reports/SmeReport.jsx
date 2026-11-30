@@ -23,8 +23,8 @@ export default function SmeReport({ data, loading }) {
   if (loading) {
     return (
       <div className="space-y-3">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[1, 2, 3, 4].map((i) => <div key={i} className="h-20 skeleton rounded-2xl" />)}
+        <div className="grid grid-cols-2 gap-3">
+          {[1, 2].map((i) => <div key={i} className="h-20 skeleton rounded-2xl" />)}
         </div>
         <div className="h-12 skeleton w-full" />
         {[1, 2, 3, 4, 5].map((i) => <div key={i} className="h-10 skeleton w-full" />)}
@@ -42,7 +42,7 @@ export default function SmeReport({ data, loading }) {
       || m.sme_name.toLowerCase().includes(q)
       || (m.variants || []).some((v) => v.toLowerCase().includes(q))
       || (m.people || []).some((p) => p.name.toLowerCase().includes(q))));
-  const summary = data.summary || { modules: 0, enrollments: 0, nominations: 0, confirmed: 0 };
+  const summary = data.summary || { modules: 0, enrollments: 0 };
   const people = data.people || [];
 
   function toggle(key) {
@@ -53,25 +53,22 @@ export default function SmeReport({ data, loading }) {
     if (!modules.length) { toast.info('No data to export'); return; }
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [[
-      'Level', 'Module', 'Final List', 'Variants', 'SME', 'SME Score', 'Total Enrollments',
-      'Total Nominations', 'Total Confirmed', 'Person', 'Person Enrollments',
-      'Person Nominations', 'Person Confirmed', 'Person Score', 'Is SME',
-      'Student', 'Phone', 'Module As Entered', 'Enrolled On', 'Last Payment',
-      'Total Fee', 'Received', 'Pending',
+      'Level', 'Module', 'Final List', 'Variants', 'SME', 'Total Enrollments',
+      'Person', 'Person Enrollments', 'Is SME', 'Student', 'Phone',
+      'Module As Entered', 'Enrolled On', 'Last Payment', 'Total Fee', 'Received', 'Pending',
     ].join(',')];
     modules.forEach((m) => {
       (m.people || []).forEach((p) => {
         lines.push([
           'Contributor', m.module, m.is_canonical ? 'Yes' : 'No', (m.variants || []).join(' | '),
-          m.sme_name, m.sme_score, m.total_enrollments, m.total_nominations,
-          m.total_confirmed, p.name, p.enrollments, p.nominations, p.confirmed, p.score,
-          p.is_sme ? 'Yes' : 'No', '', '', '', '', '', '', '', '',
+          m.sme_name, m.total_enrollments, p.name, p.enrollments, p.is_sme ? 'Yes' : 'No',
+          '', '', '', '', '', '', '', '',
         ].map(esc).join(','));
       });
       (m.sme_enrollments || []).forEach((e) => {
         lines.push([
-          'SME Enrollment', m.module, m.is_canonical ? 'Yes' : 'No', '', m.sme_name, '', '', '', '',
-          '', '', '', '', '', '', e.student_name, e.phone, e.course_name, e.enrolled_on,
+          'SME Enrollment', m.module, m.is_canonical ? 'Yes' : 'No', '', m.sme_name, '',
+          '', '', '', e.student_name, e.phone, e.course_name, e.enrolled_on,
           e.last_payment_date || '', e.total_amount, e.paid, e.pending,
         ].map(esc).join(','));
       });
@@ -90,7 +87,7 @@ export default function SmeReport({ data, loading }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <div className="bg-white border border-gray-100 rounded-2xl p-4">
           <p className="text-[11px] text-gray-400 uppercase tracking-wider">Modules</p>
           <p className="text-base font-semibold text-gray-900 mt-1">{num(summary.modules)}</p>
@@ -99,21 +96,13 @@ export default function SmeReport({ data, loading }) {
           <p className="text-[11px] text-gray-400 uppercase tracking-wider">Enrollments</p>
           <p className="text-base font-semibold text-gray-900 mt-1">{num(summary.enrollments)}</p>
         </div>
-        <div className="bg-white border border-gray-100 rounded-2xl p-4">
-          <p className="text-[11px] text-gray-400 uppercase tracking-wider">Nominations</p>
-          <p className="text-base font-semibold text-gray-900 mt-1">{num(summary.nominations)}</p>
-        </div>
-        <div className="bg-white border border-gray-100 rounded-2xl p-4">
-          <p className="text-[11px] text-gray-400 uppercase tracking-wider">Confirmed (Sessions)</p>
-          <p className="text-base font-semibold text-gray-900 mt-1">{num(summary.confirmed)}</p>
-        </div>
       </div>
 
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold text-gray-900">Subject Matter Experts by Module</h3>
-            <p className="text-xs text-gray-400 mt-0.5">All-time data · {num(data.canonical_modules || 0)} final modules · numbers are summed across variants before the SME is chosen</p>
+            <p className="text-xs text-gray-400 mt-0.5">All-time data · {num(data.canonical_modules || 0)} final modules · SME is the person with the most enrollments after variants are merged</p>
           </div>
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer whitespace-nowrap">
@@ -139,10 +128,7 @@ export default function SmeReport({ data, loading }) {
                   <tr className="border-b border-gray-50">
                     <th className={headCls}>Module</th>
                     <th className={headCls}>SME</th>
-                    <th className={headCls}>Score</th>
                     <th className={headCls}>Enrollments</th>
-                    <th className={headCls}>Nominations</th>
-                    <th className={headCls}>Confirmed</th>
                     <th className={headCls}>Contributors</th>
                   </tr>
                 </thead>
@@ -166,15 +152,12 @@ export default function SmeReport({ data, loading }) {
                               <Star size={13} className="fill-current" /> {m.sme_name}
                             </span>
                           </td>
-                          <td className={cellCls}><span className="font-semibold text-gray-900">{num(m.sme_score)}</span></td>
-                          <td className={cellCls}>{num(m.total_enrollments)}</td>
-                          <td className={cellCls}>{num(m.total_nominations)}</td>
-                          <td className={cellCls}>{num(m.total_confirmed)}</td>
+                          <td className={cellCls}><span className="font-semibold text-gray-900">{num(m.total_enrollments)}</span></td>
                           <td className={cellCls}>{num((m.people || []).length)}</td>
                         </tr>
                         {isOpen && (
                           <tr className="border-b border-gray-100 bg-gray-50/70">
-                            <td colSpan={7} className="px-3 sm:px-5 py-3">
+                            <td colSpan={4} className="px-3 sm:px-5 py-3">
                               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2">
                                 Contributors — {m.module}
                               </p>
@@ -190,10 +173,7 @@ export default function SmeReport({ data, loading }) {
                                   <thead>
                                     <tr className="text-gray-500 uppercase tracking-wider">
                                       <th className="text-left py-2 pr-4">Person</th>
-                                      <th className="text-right py-2 pr-4">Enrollments</th>
-                                      <th className="text-right py-2 pr-4">Nominations</th>
-                                      <th className="text-right py-2 pr-4">Confirmed</th>
-                                      <th className="text-right py-2">Score</th>
+                                      <th className="text-right py-2">Enrollments</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -203,10 +183,7 @@ export default function SmeReport({ data, loading }) {
                                           {p.name}
                                           {p.is_sme && <span className="ml-2 px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 text-[9px] font-bold uppercase tracking-wide">SME</span>}
                                         </td>
-                                        <td className="py-2 pr-4 text-right">{num(p.enrollments)}</td>
-                                        <td className="py-2 pr-4 text-right">{num(p.nominations)}</td>
-                                        <td className="py-2 pr-4 text-right">{num(p.confirmed)}</td>
-                                        <td className="py-2 text-right font-semibold">{num(p.score)}</td>
+                                        <td className="py-2 text-right font-semibold">{num(p.enrollments)}</td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -248,7 +225,7 @@ export default function SmeReport({ data, loading }) {
                                   </table>
                                 </div>
                               ) : (
-                                <p className="text-xs text-gray-400">No direct enrollments recorded for this SME.</p>
+                                <p className="text-xs text-gray-400">No enrollments recorded for this SME.</p>
                               )}
                             </td>
                           </tr>
@@ -265,7 +242,7 @@ export default function SmeReport({ data, loading }) {
                 <FileText size={28} className="text-gray-300" />
               </div>
               <h3 className="text-sm font-medium text-gray-500 mb-1">No module data</h3>
-              <p className="text-xs text-gray-400">SME data will appear as enrollments and nominations are recorded</p>
+              <p className="text-xs text-gray-400">SME data will appear as enrollments are recorded</p>
             </div>
           )}
         </CardBody>
@@ -284,9 +261,6 @@ export default function SmeReport({ data, loading }) {
                     <th className={headCls}>Person</th>
                     <th className={headCls}>Modules</th>
                     <th className={headCls}>Enrollments</th>
-                    <th className={headCls}>Nominations</th>
-                    <th className={headCls}>Confirmed</th>
-                    <th className={headCls}>Score</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -294,10 +268,7 @@ export default function SmeReport({ data, loading }) {
                     <tr key={p.user_id ?? 'na'} className="border-b border-gray-50 text-sm text-gray-700">
                       <td className={`${cellCls} font-medium`}>{p.name}</td>
                       <td className={cellCls}>{num(p.modules)}</td>
-                      <td className={cellCls}>{num(p.enrollments)}</td>
-                      <td className={cellCls}>{num(p.nominations)}</td>
-                      <td className={cellCls}>{num(p.confirmed)}</td>
-                      <td className={`${cellCls} font-semibold text-gray-900`}>{num(p.score)}</td>
+                      <td className={`${cellCls} font-semibold text-gray-900`}>{num(p.enrollments)}</td>
                     </tr>
                   ))}
                 </tbody>
