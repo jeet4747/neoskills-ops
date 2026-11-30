@@ -9,6 +9,7 @@ export default function SmeReport({ data, loading }) {
   const toast = useToast();
   const [expanded, setExpanded] = useState(null);
   const [search, setSearch] = useState('');
+  const [finalOnly, setFinalOnly] = useState(false);
 
   if (loading) {
     return (
@@ -25,10 +26,13 @@ export default function SmeReport({ data, loading }) {
   if (!data) return null;
 
   const q = search.trim().toLowerCase();
-  const modules = (data.modules || []).filter((m) => !q
-    || m.module.toLowerCase().includes(q)
-    || m.sme_name.toLowerCase().includes(q)
-    || (m.people || []).some((p) => p.name.toLowerCase().includes(q)));
+  const modules = (data.modules || []).filter((m) =>
+    (!finalOnly || m.is_canonical)
+    && (!q
+      || m.module.toLowerCase().includes(q)
+      || m.sme_name.toLowerCase().includes(q)
+      || (m.variants || []).some((v) => v.toLowerCase().includes(q))
+      || (m.people || []).some((p) => p.name.toLowerCase().includes(q))));
   const summary = data.summary || { modules: 0, enrollments: 0, nominations: 0, confirmed: 0 };
   const people = data.people || [];
 
@@ -40,14 +44,15 @@ export default function SmeReport({ data, loading }) {
     if (!modules.length) { toast.info('No data to export'); return; }
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [[
-      'Module', 'SME', 'SME Score', 'Total Enrollments', 'Total Nominations',
-      'Total Confirmed', 'Person', 'Person Enrollments', 'Person Nominations',
-      'Person Confirmed', 'Person Score', 'Is SME',
+      'Module', 'Final List', 'Variants', 'SME', 'SME Score', 'Total Enrollments',
+      'Total Nominations', 'Total Confirmed', 'Person', 'Person Enrollments',
+      'Person Nominations', 'Person Confirmed', 'Person Score', 'Is SME',
     ].join(',')];
     modules.forEach((m) => {
       (m.people || []).forEach((p) => {
         lines.push([
-          m.module, m.sme_name, m.sme_score, m.total_enrollments, m.total_nominations,
+          m.module, m.is_canonical ? 'Yes' : 'No', (m.variants || []).join(' | '),
+          m.sme_name, m.sme_score, m.total_enrollments, m.total_nominations,
           m.total_confirmed, p.name, p.enrollments, p.nominations, p.confirmed, p.score,
           p.is_sme ? 'Yes' : 'No',
         ].map(esc).join(','));
@@ -90,9 +95,14 @@ export default function SmeReport({ data, loading }) {
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold text-gray-900">Subject Matter Experts by Module</h3>
-            <p className="text-xs text-gray-400 mt-0.5">All-time data · SME is the person with the most nominations + enrollments for each module</p>
+            <p className="text-xs text-gray-400 mt-0.5">All-time data · {num(data.canonical_modules || 0)} final modules · numbers are summed across variants before the SME is chosen</p>
           </div>
           <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer whitespace-nowrap">
+              <input type="checkbox" className="accent-primary-600" checked={finalOnly}
+                onChange={(e) => { setFinalOnly(e.target.checked); setExpanded(null); }} />
+              Final list only
+            </label>
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input className="input-field text-xs py-2 pl-8 w-48" placeholder="Search module / person"
@@ -129,6 +139,7 @@ export default function SmeReport({ data, loading }) {
                             <span className="inline-flex items-center gap-1.5 font-medium">
                               {isOpen ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
                               {m.module}
+                              {m.is_canonical && <span className="px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 text-[9px] font-bold uppercase tracking-wide">Final</span>}
                             </span>
                           </td>
                           <td className={cellCls}>
@@ -148,6 +159,12 @@ export default function SmeReport({ data, loading }) {
                               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2">
                                 Contributors — {m.module}
                               </p>
+                              {(m.variants || []).length > 1 && (
+                                <p className="text-[11px] text-gray-400 mb-3 leading-relaxed">
+                                  <span className="font-semibold uppercase tracking-wide">Merged variants ({m.variants.length}): </span>
+                                  {m.variants.join(' · ')}
+                                </p>
+                              )}
                               <div className="overflow-x-auto">
                                 <table className="w-full text-xs">
                                   <thead>

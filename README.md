@@ -198,7 +198,11 @@ Role gates appear in `auth([...])` on the server, `ProtectedRoute roles={[…]}`
 | Attendance | `pages/Attendance.jsx` | punch in/out, breaks, Excel export |
 | Kanban tasks | `pages/Tasks.jsx` | `/api/tasks` — statuses `todo` / `in_progress` / `done` |
 | Batches & calendar | `pages/Batches.jsx`, `TrainingCalendar.jsx` | `/api/batches`, sessions, nominations |
-| Reports | `pages/Reports.jsx` | `/api/reports/*` |
+| Reports | `pages/Reports.jsx` | `/api/reports/*` — **final tab list:** Category Analytics, Salesperson Performance, Bank-wise Collection, Pending Payments, Annual Pending Payments, SME (do not add/reorder without request) |
+
+### SME report — final module list
+
+The SME tab is the single place for subject-matter experts. Its final module list lives in **`server/module-groups.cjs`** (`MODULE_GROUPS`) — 38 canonical groups. Variants (spelling, spacing, short form, version, batch suffix) are mapped to the final name **before** aggregation: each person's enrollments + nominations + confirmed sessions are summed across every variant of a group, then the highest score becomes that module's SME. Modules outside the list stay as their own rows. When adding a course alias, add it to that file only.
 | Team / users | `pages/Team.jsx`, `Users.jsx` | `/api/users`, approval of pending sign-ups |
 | Hiring | `pages/Hiring.jsx` | `/api/hiring/*` (restricted user ids) |
 | Broadcast | `pages/Broadcast.jsx` | push + notifications (admin only) |

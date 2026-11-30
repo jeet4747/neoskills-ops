@@ -13,6 +13,7 @@ const { buildGst, fiscalYearParts, toWords } = require('./gst.cjs');
 const { generateGstInvoice } = require('./gst_invoice.cjs');
 const { BRANDS } = require('./brands.cjs');
 const { buildAttendanceWorkbook } = require('./attendance_export.cjs');
+const { MODULE_GROUPS, matchKey, canonicalModule } = require('./module-groups.cjs');
 
 // Collection months should reflect when money was actually received (IST),
 // never the server's timezone (Render runs UTC) or the batch's training month.
@@ -3716,93 +3717,96 @@ app.get('/api/reports/pending-annual', auth(['admin', 'manager', 'ops']), async 
 
 app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
-    // Whole dataset — no month filter. Module names are normalised so
-    // "PMP", "PMP " and "pmp" are treated as one module.
+    // Whole dataset — no month filter. Raw module names are aggregated by
+    // person first, then mapped to the FINAL canonical module name. Numbers
+    // across all variants of a group are SUMMED before the SME is picked,
+    // because different variants can have different top people.
     const result = await query(`
-      WITH norm AS (
-        SELECT lower(regexp_replace(trim(COALESCE(x.module, '')), '\\s+', ' ', 'g')) AS key,
-               x.module AS module_name, x.user_id, x.person,
-               x.enrollments, x.nominations, x.confirmed
-        FROM (
-          SELECT e.course_name AS module, u.id AS user_id,
-                 COALESCE(u.name, 'Unassigned') AS person,
-                 COUNT(*)::int AS enrollments, 0::int AS nominations, 0::int AS confirmed
-          FROM enrollments e
-          LEFT JOIN users u ON u.id = e.sales_user_id
-          GROUP BY 1, 2, 3
-          UNION ALL
-          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
-                 0::int, SUM(sn.tentative_count)::int, 0::int
-          FROM session_nominations sn
-          JOIN training_sessions ts ON ts.id = sn.session_id
-          LEFT JOIN users u ON u.id = sn.user_id
-          WHERE sn.tentative_count > 0
-          GROUP BY 1, 2, 3
-          UNION ALL
-          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
-                 0::int, 0::int, COUNT(*)::int
-          FROM session_enrollments se
-          JOIN training_sessions ts ON ts.id = se.session_id
-          LEFT JOIN users u ON u.id = se.user_id
-          GROUP BY 1, 2, 3
-        ) x
-        WHERE COALESCE(x.module, '') <> ''
-      ),
-      per_person AS (
-        SELECT key,
-               MODE() WITHIN GROUP (ORDER BY trim(module_name)) AS module_name,
-               user_id, MAX(person) AS person,
-               SUM(enrollments)::int AS enrollments,
-               SUM(nominations)::int AS nominations,
-               SUM(confirmed)::int AS confirmed
-        FROM norm
-        GROUP BY key, user_id
-      ),
-      ranked AS (
-        SELECT *,
-               (enrollments + nominations + confirmed) AS score,
-               ROW_NUMBER() OVER (
-                 PARTITION BY key
-                 ORDER BY (enrollments + nominations + confirmed) DESC, person ASC
-               ) AS rn
-        FROM per_person
-      )
-      SELECT * FROM ranked ORDER BY key, rn
+      SELECT trim(x.module) AS module_name, x.user_id, MAX(x.person) AS person,
+             SUM(x.enrollments)::int AS enrollments,
+             SUM(x.nominations)::int AS nominations,
+             SUM(x.confirmed)::int AS confirmed
+      FROM (
+        SELECT e.course_name AS module, u.id AS user_id,
+               COALESCE(u.name, 'Unassigned') AS person,
+               1::int AS enrollments, 0::int AS nominations, 0::int AS confirmed
+        FROM enrollments e
+        LEFT JOIN users u ON u.id = e.sales_user_id
+        UNION ALL
+        SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
+               0::int, SUM(sn.tentative_count)::int, 0::int
+        FROM session_nominations sn
+        JOIN training_sessions ts ON ts.id = sn.session_id
+        LEFT JOIN users u ON u.id = sn.user_id
+        WHERE sn.tentative_count > 0
+        GROUP BY 1, 2, 3
+        UNION ALL
+        SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
+               0::int, 0::int, COUNT(*)::int
+        FROM session_enrollments se
+        JOIN training_sessions ts ON ts.id = se.session_id
+        LEFT JOIN users u ON u.id = se.user_id
+        GROUP BY 1, 2, 3
+      ) x
+      WHERE COALESCE(trim(x.module), '') <> ''
+      GROUP BY 1, 2
+      ORDER BY 1, 2
     `);
 
-    const modulesByKey = new Map();
+    // key -> { module, is_canonical, variants:Set, nameCounts:Map, people:Map }
+    const groups = new Map();
     for (const r of result.rows) {
-      if (!modulesByKey.has(r.key)) {
-        modulesByKey.set(r.key, {
-          key: r.key,
-          module: r.module_name || r.key,
-          total_enrollments: 0,
-          total_nominations: 0,
-          total_confirmed: 0,
-          people: [],
+      const raw = String(r.module_name || '').trim();
+      const finalName = canonicalModule(raw);
+      const isCanonical = Boolean(finalName);
+      const key = isCanonical ? matchKey(finalName) : matchKey(raw);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          module: isCanonical ? finalName : raw,
+          is_canonical: isCanonical,
+          variants: new Set(),
+          nameCounts: new Map(),
+          people: new Map(),
         });
       }
-      const m = modulesByKey.get(r.key);
-      const person = {
-        user_id: r.user_id,
-        name: r.person,
-        enrollments: Number(r.enrollments) || 0,
-        nominations: Number(r.nominations) || 0,
-        confirmed: Number(r.confirmed) || 0,
-        score: Number(r.score) || 0,
-        is_sme: Number(r.rn) === 1,
-      };
-      m.total_enrollments += person.enrollments;
-      m.total_nominations += person.nominations;
-      m.total_confirmed += person.confirmed;
-      m.people.push(person);
+      const g = groups.get(key);
+      g.variants.add(raw);
+      g.nameCounts.set(raw, (g.nameCounts.get(raw) || 0) + 1);
+      const pid = r.user_id == null ? `na-${r.person}` : String(r.user_id);
+      if (!g.people.has(pid)) {
+        g.people.set(pid, {
+          user_id: r.user_id ?? null,
+          name: r.person || 'Unassigned',
+          enrollments: 0, nominations: 0, confirmed: 0,
+        });
+      }
+      const p = g.people.get(pid);
+      p.enrollments += Number(r.enrollments) || 0;
+      p.nominations += Number(r.nominations) || 0;
+      p.confirmed += Number(r.confirmed) || 0;
     }
 
-    const modules = [...modulesByKey.values()].map((m) => {
-      m.people.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-      const sme = m.people[0] || {};
+    const modules = [...groups.values()].map((g) => {
+      if (!g.is_canonical) {
+        // Most frequent spelling wins for modules outside the final list.
+        g.module = [...g.nameCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || g.module;
+      }
+      const people = [...g.people.values()].map((p) => ({
+        ...p,
+        score: p.enrollments + p.nominations + p.confirmed,
+      })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      people.forEach((p, i) => { p.is_sme = i === 0; });
+      const sme = people[0] || {};
       return {
-        ...m,
+        key: g.key,
+        module: g.module,
+        is_canonical: g.is_canonical,
+        variants: [...g.variants].sort((a, b) => a.localeCompare(b)),
+        total_enrollments: people.reduce((n, p) => n + p.enrollments, 0),
+        total_nominations: people.reduce((n, p) => n + p.nominations, 0),
+        total_confirmed: people.reduce((n, p) => n + p.confirmed, 0),
+        people,
         sme_user_id: sme.user_id ?? null,
         sme_name: sme.name || 'Unassigned',
         sme_score: sme.score || 0,
@@ -3835,12 +3839,11 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
       confirmed: a.confirmed + m.total_confirmed,
     }), { modules: 0, enrollments: 0, nominations: 0, confirmed: 0 });
 
-    res.json({ summary, modules, people });
+    res.json({ summary, modules, people, canonical_modules: MODULE_GROUPS.length });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
-
 app.use(express.static('dist'));
 app.use((req, res) => {
   if (!req.path.startsWith('/api')) {
