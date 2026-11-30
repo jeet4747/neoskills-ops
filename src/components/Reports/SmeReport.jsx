@@ -4,6 +4,15 @@ import { useToast } from '../../context/ToastContext';
 import { Card, CardHeader, CardBody } from '../ui/Card';
 
 const num = (v) => Number(v || 0).toLocaleString('en-IN');
+const money = (v) => `₹${Number(v || 0).toLocaleString('en-IN')}`;
+
+function dateLabel(value) {
+  if (!value) return '-';
+  const d = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime())
+    ? String(value)
+    : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
 
 export default function SmeReport({ data, loading }) {
   const toast = useToast();
@@ -44,17 +53,26 @@ export default function SmeReport({ data, loading }) {
     if (!modules.length) { toast.info('No data to export'); return; }
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [[
-      'Module', 'Final List', 'Variants', 'SME', 'SME Score', 'Total Enrollments',
+      'Level', 'Module', 'Final List', 'Variants', 'SME', 'SME Score', 'Total Enrollments',
       'Total Nominations', 'Total Confirmed', 'Person', 'Person Enrollments',
       'Person Nominations', 'Person Confirmed', 'Person Score', 'Is SME',
+      'Student', 'Phone', 'Module As Entered', 'Enrolled On', 'Last Payment',
+      'Total Fee', 'Received', 'Pending',
     ].join(',')];
     modules.forEach((m) => {
       (m.people || []).forEach((p) => {
         lines.push([
-          m.module, m.is_canonical ? 'Yes' : 'No', (m.variants || []).join(' | '),
+          'Contributor', m.module, m.is_canonical ? 'Yes' : 'No', (m.variants || []).join(' | '),
           m.sme_name, m.sme_score, m.total_enrollments, m.total_nominations,
           m.total_confirmed, p.name, p.enrollments, p.nominations, p.confirmed, p.score,
-          p.is_sme ? 'Yes' : 'No',
+          p.is_sme ? 'Yes' : 'No', '', '', '', '', '', '', '', '',
+        ].map(esc).join(','));
+      });
+      (m.sme_enrollments || []).forEach((e) => {
+        lines.push([
+          'SME Enrollment', m.module, m.is_canonical ? 'Yes' : 'No', '', m.sme_name, '', '', '', '',
+          '', '', '', '', '', '', e.student_name, e.phone, e.course_name, e.enrolled_on,
+          e.last_payment_date || '', e.total_amount, e.paid, e.pending,
         ].map(esc).join(','));
       });
     });
@@ -140,6 +158,7 @@ export default function SmeReport({ data, loading }) {
                               {isOpen ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
                               {m.module}
                               {m.is_canonical && <span className="px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 text-[9px] font-bold uppercase tracking-wide">Final</span>}
+                              {m.is_other && <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 text-[9px] font-bold uppercase tracking-wide">Other</span>}
                             </span>
                           </td>
                           <td className={cellCls}>
@@ -162,7 +181,8 @@ export default function SmeReport({ data, loading }) {
                               {(m.variants || []).length > 1 && (
                                 <p className="text-[11px] text-gray-400 mb-3 leading-relaxed">
                                   <span className="font-semibold uppercase tracking-wide">Merged variants ({m.variants.length}): </span>
-                                  {m.variants.join(' · ')}
+                                  {m.variants.slice(0, 15).join(' · ')}
+                                  {m.variants.length > 15 && ` · +${m.variants.length - 15} more`}
                                 </p>
                               )}
                               <div className="overflow-x-auto">
@@ -192,6 +212,44 @@ export default function SmeReport({ data, loading }) {
                                   </tbody>
                                 </table>
                               </div>
+
+                              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mt-4 mb-2">
+                                SME enrolments — {m.sme_name} ({num(m.sme_enrollment_count || (m.sme_enrollments || []).length)})
+                              </p>
+                              {(m.sme_enrollments || []).length > 0 ? (
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-xs">
+                                    <thead>
+                                      <tr className="text-gray-500 uppercase tracking-wider">
+                                        <th className="text-left py-2 pr-4">Student</th>
+                                        <th className="text-left py-2 pr-4">Phone</th>
+                                        <th className="text-left py-2 pr-4">Module (as entered)</th>
+                                        <th className="text-left py-2 pr-4">Enrolled</th>
+                                        <th className="text-left py-2 pr-4">Last Payment</th>
+                                        <th className="text-right py-2 pr-4">Total Fee</th>
+                                        <th className="text-right py-2 pr-4">Received</th>
+                                        <th className="text-right py-2">Pending</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {m.sme_enrollments.map((e) => (
+                                        <tr key={e.id} className="border-t border-gray-100 text-gray-700">
+                                          <td className="py-2 pr-4 font-medium">{e.student_name}</td>
+                                          <td className="py-2 pr-4">{e.phone}</td>
+                                          <td className="py-2 pr-4">{e.course_name}</td>
+                                          <td className="py-2 pr-4">{dateLabel(e.enrolled_on)}</td>
+                                          <td className="py-2 pr-4">{dateLabel(e.last_payment_date)}</td>
+                                          <td className="py-2 pr-4 text-right">{money(e.total_amount)}</td>
+                                          <td className="py-2 pr-4 text-right text-emerald-600">{money(e.paid)}</td>
+                                          <td className="py-2 text-right text-amber-600 font-semibold">{money(e.pending)}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-gray-400">No direct enrollments recorded for this SME.</p>
+                              )}
                             </td>
                           </tr>
                         )}

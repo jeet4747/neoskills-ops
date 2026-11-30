@@ -10,7 +10,7 @@
 
 const MODULE_GROUPS = [
   { final: 'ITIL 5 Foundation', variants: [
-    'ITIL 5', 'ITIL5', 'ITIL V5', 'ITIL VERSION 5', 'itilv5', 'ITIL 5 Foundation',
+    'ITIL', 'ITIL 5', 'ITIL5', 'ITIL V5', 'ITIL VERSION 5', 'itilv5', 'ITIL 5 Foundation',
     'ITIL5 Foundation', 'ITIL V5 Foundation', 'itilv5 foundation', 'ITIL 5 FND',
     'ITIL V5 FND', 'ITIL 5 FND 22 AUG 2026', 'ITIL 5 FND 5 Sep 2026',
   ] },
@@ -38,7 +38,7 @@ const MODULE_GROUPS = [
   { final: 'PSPO 1', variants: ['PSPO 1', 'PSPO I'] },
   { final: 'PSPO AI Essentials', variants: ['PSPO AI', 'PSPO in AIE', 'PSPO-AIE'] },
   { final: 'AWS Cloud Practitioner', variants: [
-    'AWS Cloud', 'Aws cloud practitioner', 'AWS Cloud Practioner',
+    'AWS', 'AWS Cloud', 'Aws cloud practitioner', 'AWS Cloud Practioner',
     'AWS Certified Cloud Practitioner', 'AWS CP',
   ] },
   { final: 'AWS Cloud Practitioner + AI Practitioner', variants: [
@@ -56,6 +56,7 @@ const MODULE_GROUPS = [
   ] },
   { final: 'AZ-900', variants: [
     'az 900', 'Az900', 'Az-900', 'Microsoft Azure 900',
+    'Azure', 'Azure Cloud', 'MS Azure',
   ] },
   { final: 'AZ-104', variants: [
     'Azure 104', 'Az 104', 'AZ104', 'AZ-104', 'AZ-104 Azure Administrator',
@@ -70,7 +71,7 @@ const MODULE_GROUPS = [
     'az 900,az 104,az305', 'Az104 & as 305', 'AZ 900, 104 .305',
   ] },
   { final: 'AI-103', variants: ['AI-103', 'AZ AI-103'] },
-  { final: 'AI-900', variants: ['AI 900', 'AI900', 'Microsoft Azure AI Fundamental'] },
+  { final: 'AI-900', variants: ['AI 900', 'AI900', 'Microsoft Azure AI Fundamental', 'Azure AI'] },
   { final: 'AI-901', variants: ['AI 901', 'AI901'] },
   { final: 'DP-300', variants: ['DP 300', 'Azure Database Administrator Associate DP 300'] },
   { final: 'MD-102', variants: ['MD 102', 'MD-102'] },
@@ -82,6 +83,7 @@ const MODULE_GROUPS = [
   ] },
   { final: 'CompTIA Security+', variants: [
     'Comptia Sec+', 'Comptia security plus', 'CompTIA Security',
+    'COMPTIA', 'Comptia +', 'Comptia Aug 2026',
   ] },
   { final: 'Claude Certified Architect – Foundations', variants: [
     'Claude Certified Architect Foundation', 'Claude Certified Architect Foundations',
@@ -108,7 +110,7 @@ const MODULE_GROUPS = [
     'Service Now Admin & Developer', 'Service now Admin and Developer training',
   ] },
   { final: 'ServiceNow CSA', variants: [
-    'Service now csa', 'CSA: Certified System Administrator',
+    'Service now csa', 'CSA: Certified System Administrator', 'ServiceNow',
   ] },
   { final: 'DevOps Tools', variants: [
     'Devops', 'DevOps Tools', 'Devops Tool Training',
