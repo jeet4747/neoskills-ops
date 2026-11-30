@@ -25,6 +25,7 @@ export default function Sidebar({ open, onClose }) {
   const navItems = [
     { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/receipts', icon: FileText, label: 'Invoices', roles: ['admin', 'manager', 'ops', 'hr'] },
@@ -35,7 +36,6 @@ export default function Sidebar({ open, onClose }) {
       badge: pendingCount > 0 ? pendingCount : null,
     },
     { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
-    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/team', icon: Users, label: 'Team', roles: ['admin', 'manager'] },
     { to: '/users', icon: UserPlus, label: 'Pending Users', roles: ['manager', 'admin'] },
