@@ -7,6 +7,7 @@ import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Table from '../components/ui/Table';
 import { CATEGORIES } from '../config/constants';
 import { istMonth } from '../utils/ist';
+import AnnualPendingReport from '../components/Reports/AnnualPendingReport';
 
 const EMPTY_FILTERS = { category: '', status: '', from: '', to: '', sales_user_id: '' };
 
@@ -18,6 +19,8 @@ export default function Reports() {
   const [bankWise, setBankWise] = useState([]);
   const [pending, setPending] = useState([]);
   const [categoryData, setCategoryData] = useState({ rows: [], totals: null });
+  const [annualData, setAnnualData] = useState(null);
+  const [loadingAnnual, setLoadingAnnual] = useState(true);
   const [salespeople, setSalespeople] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -52,6 +55,15 @@ export default function Reports() {
   }, [toast, selectedMonth]);
 
   useEffect(() => {
+    let cancelled = false;
+    api.reports.pendingAnnual()
+      .then((d) => { if (!cancelled) setAnnualData(d); })
+      .catch(() => { if (!cancelled) toast.error('Failed to load annual pending payments'); })
+      .finally(() => { if (!cancelled) setLoadingAnnual(false); });
+    return () => { cancelled = true; };
+  }, [toast]);
+
+  useEffect(() => {
     if (activeTab !== 'category') return;
     let cancelled = false;
     setLoading(true);
@@ -67,6 +79,7 @@ export default function Reports() {
     { key: 'salesperson', label: 'Salesperson Performance' },
     { key: 'bank', label: 'Bank-wise Collection' },
     { key: 'pending', label: 'Pending Payments' },
+    { key: 'annual', label: 'Annual Pending Payments' },
   ];
 
   const categoryCols = [
@@ -191,7 +204,9 @@ export default function Reports() {
         </div>
       )}
 
-      {loading ? (
+      {activeTab === 'annual' ? (
+        <AnnualPendingReport data={annualData} loading={loadingAnnual} />
+      ) : loading ? (
         <div className="space-y-3">
           <div className="h-12 skeleton w-full" />
           {[1,2,3,4,5].map(i => <div key={i} className="h-10 skeleton w-full" />)}

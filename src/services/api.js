@@ -170,6 +170,7 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/category${q ? `?${q}` : ''}`);
     },
+    pendingAnnual: () => request('/reports/pending-annual'),
   },
   users: {
     list: () => request('/users'),

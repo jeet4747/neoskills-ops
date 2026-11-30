@@ -3603,6 +3603,117 @@ app.get('/api/reports/category', auth(['admin', 'manager', 'ops']), async (req, 
   }
 });
 
+app.get('/api/reports/pending-annual', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const rangeResult = await query(`
+      SELECT to_char(MIN(created_at), 'YYYY-MM-DD') AS from_date,
+             to_char(MAX(created_at), 'YYYY-MM-DD') AS to_date
+      FROM enrollments
+    `);
+    const result = await query(`
+      WITH base AS (
+        SELECT e.id,
+               to_char(e.created_at, 'YYYY')::int AS yr,
+               e.sales_user_id,
+               COALESCE(NULLIF(u.name, ''), 'Unassigned') AS salesperson,
+               e.total_amount::numeric AS total_amount,
+               COALESCE((
+                 SELECT SUM(p.amount_paid) FROM payments p
+                 WHERE p.enrollment_id = e.id AND p.status = 'approved'
+               ), 0)::numeric AS paid
+        FROM enrollments e
+        LEFT JOIN users u ON u.id = e.sales_user_id
+      ),
+      per_person AS (
+        SELECT yr, sales_user_id, salesperson,
+               COUNT(*)::int AS enrollments,
+               COUNT(*) FILTER (WHERE GREATEST(total_amount - paid, 0) > 0)::int AS pending_enrollments,
+               COALESCE(SUM(total_amount), 0)::numeric AS total_amount,
+               COALESCE(SUM(paid), 0)::numeric AS collected,
+               COALESCE(SUM(GREATEST(total_amount - paid, 0)), 0)::numeric AS pending
+        FROM base
+        GROUP BY yr, sales_user_id, salesperson
+      ),
+      details AS (
+        SELECT b.yr, b.sales_user_id, b.salesperson,
+               s.name AS student_name, s.phone, e.course_name,
+               to_char(e.created_at, 'YYYY-MM-DD') AS enrolled_on,
+               b.total_amount, b.paid,
+               GREATEST(b.total_amount - b.paid, 0) AS pending,
+               to_char((
+                 SELECT MAX(p.created_at) FROM payments p WHERE p.enrollment_id = e.id
+               ), 'YYYY-MM-DD') AS last_payment_date
+        FROM base b
+        LEFT JOIN enrollments e ON e.id = b.id
+        LEFT JOIN students s ON s.id = e.student_id
+        WHERE GREATEST(b.total_amount - b.paid, 0) > 0
+      )
+      SELECT pp.*, COALESCE(d.items, '[]'::json) AS details
+      FROM per_person pp
+      LEFT JOIN (
+        SELECT yr, sales_user_id,
+               json_agg(json_build_object(
+                 'student_name', student_name, 'phone', phone, 'course_name', course_name,
+                 'salesperson', salesperson, 'enrolled_on', enrolled_on,
+                 'total_amount', total_amount, 'paid', paid, 'pending', pending,
+                 'last_payment_date', last_payment_date
+               ) ORDER BY pending DESC) AS items
+        FROM details
+        GROUP BY yr, sales_user_id
+      ) d ON d.yr = pp.yr AND d.sales_user_id IS NOT DISTINCT FROM pp.sales_user_id
+      ORDER BY pp.yr DESC, pp.pending DESC, pp.salesperson ASC
+    `);
+
+    const numeric = ['enrollments', 'pending_enrollments', 'total_amount', 'collected', 'pending'];
+    const people = result.rows.map((r) => {
+      const row = { ...r, is_company: false };
+      numeric.forEach((k) => { row[k] = Number(r[k]) || 0; });
+      row.details = Array.isArray(r.details) ? r.details : (() => { try { return JSON.parse(r.details || '[]'); } catch { return []; } })();
+      return row;
+    });
+
+    const byYear = people.reduce((acc, r) => {
+      if (!acc[r.yr]) acc[r.yr] = [];
+      acc[r.yr].push(r);
+      return acc;
+    }, {});
+
+    const company = Object.keys(byYear).map((yr) => {
+      const list = byYear[yr];
+      const totals = numeric.reduce((a, k) => ({ ...a, [k]: list.reduce((s, r) => s + r[k], 0) }), {});
+      return {
+        yr: Number(yr),
+        salesperson: 'Company Total',
+        is_company: true,
+        ...totals,
+        details: list.flatMap((r) => r.details).sort((a, b) => Number(b.pending) - Number(a.pending)),
+      };
+    }).sort((a, b) => b.yr - a.yr);
+
+    const overall = company.reduce((a, c) => {
+      const next = { ...a };
+      numeric.forEach((k) => { next[k] = (a[k] || 0) + c[k]; });
+      return next;
+    }, {});
+    numeric.forEach((k) => { overall[k] = Number(overall[k]) || 0; });
+
+    const rows = company.flatMap((c) => [
+      ...byYear[c.yr].sort((a, b) => b.pending - a.pending),
+      c,
+    ]);
+
+    res.json({
+      range: rangeResult.rows[0] || { from_date: null, to_date: null },
+      years: company.map((c) => c.yr),
+      company,
+      overall,
+      rows,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.use(express.static('dist'));
 app.use((req, res) => {
   if (!req.path.startsWith('/api')) {
