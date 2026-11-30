@@ -20,27 +20,29 @@ export default function Sidebar({ open, onClose }) {
     }
   }, [location.pathname, user?.role]);
 
+  // Most-used items first, in the agreed order. Roles/ids are unchanged —
+  // this is a display-order change only.
   const navItems = [
     { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/hiring', icon: Briefcase, label: 'Hiring', roles: ['hr'], ids: [19] },
+    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/receipts', icon: FileText, label: 'Invoices', roles: ['admin', 'manager', 'ops', 'hr'] },
+    { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
+    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     {
       to: '/approvals', icon: CheckSquare, label: 'Approvals', roles: ['manager', 'admin', 'ops', 'hr'],
       badge: pendingCount > 0 ? pendingCount : null,
     },
-    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/receipts', icon: FileText, label: 'Receipts', roles: ['admin', 'manager', 'ops', 'hr'] },
-    { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
-    { to: '/gst-settings', icon: Settings2, label: 'GST Settings', roles: ['admin', 'manager', 'ops'] },
-    { to: '/bank-accounts', icon: Building2, label: 'Bank Accounts', roles: ['admin', 'manager', 'ops'] },
+    { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
+    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/team', icon: Users, label: 'Team', roles: ['admin', 'manager'] },
     { to: '/users', icon: UserPlus, label: 'Pending Users', roles: ['manager', 'admin'] },
-    { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
+    { to: '/bank-accounts', icon: Building2, label: 'Bank Accounts', roles: ['admin', 'manager', 'ops'] },
+    { to: '/gst-settings', icon: Settings2, label: 'GST Settings', roles: ['admin', 'manager', 'ops'] },
     { to: '/broadcast', icon: Radio, label: 'Broadcast', roles: ['admin'], ids: [14] },
+    { to: '/hiring', icon: Briefcase, label: 'Hiring', roles: ['hr'], ids: [19] },
   ];
 
   const items = navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
