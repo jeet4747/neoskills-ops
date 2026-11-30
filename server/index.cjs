@@ -3714,6 +3714,133 @@ app.get('/api/reports/pending-annual', auth(['admin', 'manager', 'ops']), async 
   }
 });
 
+app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    // Whole dataset — no month filter. Module names are normalised so
+    // "PMP", "PMP " and "pmp" are treated as one module.
+    const result = await query(`
+      WITH norm AS (
+        SELECT lower(regexp_replace(trim(COALESCE(x.module, '')), '\\s+', ' ', 'g')) AS key,
+               x.module AS module_name, x.user_id, x.person,
+               x.enrollments, x.nominations, x.confirmed
+        FROM (
+          SELECT e.course_name AS module, u.id AS user_id,
+                 COALESCE(u.name, 'Unassigned') AS person,
+                 COUNT(*)::int AS enrollments, 0::int AS nominations, 0::int AS confirmed
+          FROM enrollments e
+          LEFT JOIN users u ON u.id = e.sales_user_id
+          GROUP BY 1, 2, 3
+          UNION ALL
+          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
+                 0::int, SUM(sn.tentative_count)::int, 0::int
+          FROM session_nominations sn
+          JOIN training_sessions ts ON ts.id = sn.session_id
+          LEFT JOIN users u ON u.id = sn.user_id
+          WHERE sn.tentative_count > 0
+          GROUP BY 1, 2, 3
+          UNION ALL
+          SELECT ts.course_name, u.id, COALESCE(u.name, 'Unassigned'),
+                 0::int, 0::int, COUNT(*)::int
+          FROM session_enrollments se
+          JOIN training_sessions ts ON ts.id = se.session_id
+          LEFT JOIN users u ON u.id = se.user_id
+          GROUP BY 1, 2, 3
+        ) x
+        WHERE COALESCE(x.module, '') <> ''
+      ),
+      per_person AS (
+        SELECT key,
+               MODE() WITHIN GROUP (ORDER BY trim(module_name)) AS module_name,
+               user_id, MAX(person) AS person,
+               SUM(enrollments)::int AS enrollments,
+               SUM(nominations)::int AS nominations,
+               SUM(confirmed)::int AS confirmed
+        FROM norm
+        GROUP BY key, user_id
+      ),
+      ranked AS (
+        SELECT *,
+               (enrollments + nominations + confirmed) AS score,
+               ROW_NUMBER() OVER (
+                 PARTITION BY key
+                 ORDER BY (enrollments + nominations + confirmed) DESC, person ASC
+               ) AS rn
+        FROM per_person
+      )
+      SELECT * FROM ranked ORDER BY key, rn
+    `);
+
+    const modulesByKey = new Map();
+    for (const r of result.rows) {
+      if (!modulesByKey.has(r.key)) {
+        modulesByKey.set(r.key, {
+          key: r.key,
+          module: r.module_name || r.key,
+          total_enrollments: 0,
+          total_nominations: 0,
+          total_confirmed: 0,
+          people: [],
+        });
+      }
+      const m = modulesByKey.get(r.key);
+      const person = {
+        user_id: r.user_id,
+        name: r.person,
+        enrollments: Number(r.enrollments) || 0,
+        nominations: Number(r.nominations) || 0,
+        confirmed: Number(r.confirmed) || 0,
+        score: Number(r.score) || 0,
+        is_sme: Number(r.rn) === 1,
+      };
+      m.total_enrollments += person.enrollments;
+      m.total_nominations += person.nominations;
+      m.total_confirmed += person.confirmed;
+      m.people.push(person);
+    }
+
+    const modules = [...modulesByKey.values()].map((m) => {
+      m.people.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+      const sme = m.people[0] || {};
+      return {
+        ...m,
+        sme_user_id: sme.user_id ?? null,
+        sme_name: sme.name || 'Unassigned',
+        sme_score: sme.score || 0,
+      };
+    }).sort((a, b) => (
+      (b.total_enrollments + b.total_nominations + b.total_confirmed)
+      - (a.total_enrollments + a.total_nominations + a.total_confirmed)
+    ));
+
+    const peopleMap = new Map();
+    for (const m of modules) {
+      for (const p of m.people) {
+        if (!peopleMap.has(p.user_id)) {
+          peopleMap.set(p.user_id, { user_id: p.user_id, name: p.name, enrollments: 0, nominations: 0, confirmed: 0, score: 0, modules: 0 });
+        }
+        const agg = peopleMap.get(p.user_id);
+        agg.enrollments += p.enrollments;
+        agg.nominations += p.nominations;
+        agg.confirmed += p.confirmed;
+        agg.score += p.score;
+        agg.modules += 1;
+      }
+    }
+    const people = [...peopleMap.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+
+    const summary = modules.reduce((a, m) => ({
+      modules: a.modules + 1,
+      enrollments: a.enrollments + m.total_enrollments,
+      nominations: a.nominations + m.total_nominations,
+      confirmed: a.confirmed + m.total_confirmed,
+    }), { modules: 0, enrollments: 0, nominations: 0, confirmed: 0 });
+
+    res.json({ summary, modules, people });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.use(express.static('dist'));
 app.use((req, res) => {
   if (!req.path.startsWith('/api')) {

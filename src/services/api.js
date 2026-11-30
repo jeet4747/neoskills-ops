@@ -171,6 +171,7 @@ export const api = {
       return request(`/reports/category${q ? `?${q}` : ''}`);
     },
     pendingAnnual: () => request('/reports/pending-annual'),
+    sme: () => request('/reports/sme'),
   },
   users: {
     list: () => request('/users'),

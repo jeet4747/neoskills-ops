@@ -500,9 +500,9 @@ export default function Enrollments() {
 
   function exportCSV() {
     if (!enrollments.length) { toast.info('No data to export'); return; }
-    const headers = 'Candidate,Category,Module,Training Fee,Exam Fee,Total,Received,Pending,Support,Status,Date\n';
+    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Status,Date\n';
     const rows = enrollments.map((r) =>
-      `"${r.student_name}","${r.category || r.deal_type}","${r.course_name}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
+      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const a = document.createElement('a');
