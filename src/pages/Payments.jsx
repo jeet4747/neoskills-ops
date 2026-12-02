@@ -70,6 +70,7 @@ export default function Payments() {
   const columns = [
     { key: 'student_name', label: 'Student' },
     { key: 'course_name', label: 'Course' },
+    { key: 'total_amount', label: 'Total Amount', render: (r) => `₹${Number(r.total_amount).toLocaleString()}` },
     { key: 'amount_paid', label: 'Paid', render: (r) => `₹${Number(r.amount_paid).toLocaleString()}` },
     { key: 'pending_amount', label: 'Pending', render: (r) => (
       <span className={Number(r.pending_amount) > 0 ? 'text-amber-600 font-medium' : 'text-gray-400'}>

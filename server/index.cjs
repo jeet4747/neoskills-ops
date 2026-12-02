@@ -1891,7 +1891,8 @@ app.get('/api/payments', auth(), async (req, res) => {
                WHEN p.receipt_url IS NOT NULL THEN 1
                ELSE 0
              END AS receipt_count,
-             s.name as student_name, s.email as student_email, e.course_name, u.name as salesperson_name,
+             s.name as student_name, s.email as student_email, e.course_name, e.total_amount,
+              u.name as salesperson_name,
              ba.account_name as bank_account_name
       FROM payments p
       JOIN students s ON p.student_id = s.id
