@@ -12,8 +12,19 @@ const { generateInvoice } = require('./invoice.cjs');
 const { buildGst, fiscalYearParts, toWords } = require('./gst.cjs');
 const { generateGstInvoice } = require('./gst_invoice.cjs');
 const { BRANDS } = require('./brands.cjs');
-const { buildAttendanceWorkbook } = require('./attendance_export.cjs');
 const { MODULE_GROUPS, matchKey, canonicalModule } = require('./module-groups.cjs');
+
+// Loaded on demand: the Excel export pulls in a native image renderer that is
+// architecture-specific. Requiring it at boot used to crash the entire API
+// when that platform's binary was missing (e.g. an arm64 Mac with only the
+// x64 build installed), which made every local login fail with a proxy error.
+let attendanceWorkbookBuilder = null;
+function getAttendanceWorkbookBuilder() {
+  if (!attendanceWorkbookBuilder) {
+    attendanceWorkbookBuilder = require('./attendance_export.cjs').buildAttendanceWorkbook;
+  }
+  return attendanceWorkbookBuilder;
+}
 
 // Collection months should reflect when money was actually received (IST),
 // never the server's timezone (Render runs UTC) or the batch's training month.
@@ -3104,7 +3115,7 @@ app.get('/api/attendance/export', auth(), async (req, res) => {
         [ATTENDANCE_EXCLUDED_IDS]
       ),
     ]);
-    const buffer = await buildAttendanceWorkbook(month, rowsRes.rows, usersRes.rows);
+    const buffer = await getAttendanceWorkbookBuilder()(month, rowsRes.rows, usersRes.rows);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="attendance-${month}.xlsx"`);
     res.send(buffer);

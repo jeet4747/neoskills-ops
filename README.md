@@ -61,18 +61,28 @@ npm install
 cp .env.example .env     # then fill in the real values
 ```
 
-You normally run **two processes** — the API and the Vite dev server:
+You normally run **two processes** — the API and the Vite dev server. `npm run dev:all`
+starts both (recommended); or run them in separate terminals:
 
 ```bash
-# terminal 1 — API on http://localhost:4000
-npm start
-# (equivalent: node server/index.cjs)
+# both at once — API on :4000 + front end on :5173
+npm run dev:all
 
-# terminal 2 — front end on http://localhost:5173 (proxies /api → :4000)
-npm run dev
+# or, in two terminals:
+npm start        # API on http://localhost:4000 (alias: npm run dev:api)
+npm run dev      # front end on http://localhost:5173 (proxies /api → :4000)
 ```
 
-Open **http://localhost:5173** and log in.
+Open **http://localhost:5173** and log in. If login fails locally, make sure the
+API process is actually running — without it the front end has nothing to
+authenticate against. `npm run dev:all` stops both if either one crashes.
+
+> **Apple Silicon note:** some native dev dependencies (rolldown/Vite, resvg,
+> rollup, oxlint, lightningcss) ship per-architecture binaries. If `npm run dev`
+> or `node server/index.cjs` exits with "Cannot find native binding" or
+> "Cannot find module '…-darwin-arm64'", install the arm64 optional packages:
+> `npm i --no-save @rolldown/binding-darwin-arm64 @rollup/rollup-darwin-arm64 @resvg/resvg-js-darwin-arm64 @oxlint/binding-darwin-arm64 lightningcss-darwin-arm64`
+> (use the x64 equivalents under Rosetta, e.g. `arch -x86_64 npm run build`).
 
 **First run:** the server auto-creates all missing tables on boot and, if no admin exists, seeds one:
 
@@ -105,7 +115,9 @@ Create `.env` in the project root (copy from `.env.example`):
 
 | Command | What it does |
 |---|---|
+| `npm run dev:all` | Start the API **and** Vite together (recommended for local dev). |
 | `npm run dev` | Start Vite dev server (hot reload), proxies `/api` and `/uploads` → `http://localhost:4000`. |
+| `npm run dev:api` | Start only the API (`node server/index.cjs`) — alias of `npm start`. |
 | `npm run build` | Production build to `dist/` (code-split: vendor/charts/icons/animation). |
 | `npm start` | Run the API (`node server/index.cjs`), which also serves `dist/`. |
 | `npm run lint` | `oxlint` across `src/` + `server/`. Expect **0 errors** and a handful of baseline warnings. |
@@ -313,6 +325,8 @@ Conventions:
 | `EADDRINUSE: 4000` | A previous `node server/index.cjs` is still running — kill it (`pkill -f "node server/index.cjs"`), then start again. |
 | Vite can't reach the API | The API isn't running on `:4000`, or you're not going through the Vite dev server (the proxy only exists in dev). |
 | Login always "Invalid credentials" | User's `status` isn't `active`, or the password hash differs — check `users` and reset via the users API. |
+| `Cannot find native binding` / `Cannot find module '…-darwin-arm64'` | `node_modules` was installed for a different CPU. Install the matching optional binaries (see the Apple Silicon note above), or use `arch -x86_64` consistently. |
+| Local login fails although live works | The API on `:4000` isn't running (Vite alone can't authenticate). Start both with `npm run dev:all`. |
 | Deployed but the app still looks old | Service-worker cache → hard refresh (`Cmd+Shift+R`). |
 | PDF download fails/500 | Missing font or logo under `server/assets/fonts/` / `public/logo/`. |
 | Lint/build fails on `@rolldown/binding…` | Arch mismatch — see Gotcha 5. |

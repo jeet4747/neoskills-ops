@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node server/index.cjs",
+    "dev:all": "node scripts/dev.cjs",
     "build": "vite build",
     "start": "node server/index.cjs",
     "seed": "node server/seed.cjs",
