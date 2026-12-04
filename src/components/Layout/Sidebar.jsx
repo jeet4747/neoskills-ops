@@ -23,20 +23,20 @@ export default function Sidebar({ open, onClose }) {
   // Most-used items first, in the agreed order. Roles/ids are unchanged —
   // this is a display-order change only.
   const navItems = [
-    { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/receipts', icon: FileText, label: 'Invoices', roles: ['admin', 'manager', 'ops', 'hr'] },
     { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
-    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     {
       to: '/approvals', icon: CheckSquare, label: 'Approvals', roles: ['manager', 'admin', 'ops', 'hr'],
       badge: pendingCount > 0 ? pendingCount : null,
     },
     { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
-    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/team', icon: Users, label: 'Team', roles: ['admin', 'manager'] },
     { to: '/users', icon: UserPlus, label: 'Pending Users', roles: ['manager', 'admin'] },
     { to: '/bank-accounts', icon: Building2, label: 'Bank Accounts', roles: ['admin', 'manager', 'ops'] },
@@ -109,7 +109,7 @@ export default function Sidebar({ open, onClose }) {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-white truncate">{user?.name}</p>
-              <p className="text-xs text-white/50 capitalize">{user?.role === 'sales' ? 'Counsellor' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : 'Admin'}</p>
+              <p className="text-xs text-white/50 capitalize">{user?.role === 'sales' ? 'Counsellor' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : user?.role === 'tech_support' ? 'Tech Support' : 'Admin'}</p>
             </div>
           </div>
           <button

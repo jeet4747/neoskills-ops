@@ -282,7 +282,7 @@ export default function Attendance() {
                         </span>
                         <div className="min-w-0">
                           <p className="text-[13px] font-semibold text-gray-900 truncate">{r.name}</p>
-                          <p className="text-[10px] text-gray-400 capitalize">{r.role === 'sales' ? 'Counsellor' : r.role}</p>
+                          <p className="text-[10px] text-gray-400 capitalize">{r.role === 'sales' ? 'Counsellor' : r.role === 'tech_support' ? 'Tech Support' : r.role}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -385,7 +385,7 @@ export default function Attendance() {
                           <div className="min-w-0">
                             <p className="text-[13px] font-semibold text-gray-900 truncate">{r.name}</p>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="text-[10px] text-gray-400 capitalize">{r.role}</p>
+                              <p className="text-[10px] text-gray-400 capitalize">{r.role === 'sales' ? 'Counsellor' : r.role === 'tech_support' ? 'Tech Support' : r.role}</p>
                               <ModeBadge mode={r.work_mode} onClick={r.user_id === user?.id ? () => setModeModal(true) : undefined} />
                             </div>
                           </div>

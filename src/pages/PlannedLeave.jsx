@@ -30,6 +30,7 @@ const ROLE_LABELS = {
   ops: 'Operations',
   hr: 'HR',
   sales: 'Counsellor',
+  tech_support: 'Tech Support',
 };
 
 function parseDay(value) {

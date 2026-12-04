@@ -15,6 +15,7 @@ const ROLE_META = {
   manager: { label: 'Manager' },
   sales: { label: 'Counsellor' },
   ops: { label: 'Operations' },
+  tech_support: { label: 'Tech Support' },
 };
 
 const STATUS_OPTIONS = [
@@ -261,6 +262,7 @@ export default function Team() {
           <option value="sales">Counsellors</option>
           <option value="manager">Managers</option>
           <option value="ops">Operations</option>
+          <option value="tech_support">Tech Support</option>
           <option value="admin">Admins</option>
         </select>
         <select className="input-field w-44" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
@@ -428,6 +430,7 @@ export default function Team() {
                             <option value="sales">Counsellor</option>
                             <option value="manager">Manager</option>
                             <option value="ops">Operations</option>
+                            <option value="tech_support">Tech Support</option>
                             <option value="admin">Admin</option>
                           </select>
                         ) : (
@@ -521,6 +524,7 @@ export default function Team() {
                 <option value="sales">Counsellor</option>
                 <option value="manager">Manager</option>
                 <option value="ops">Operations</option>
+                <option value="tech_support">Tech Support</option>
                 <option value="admin">Admin</option>
               </select>
             </div>

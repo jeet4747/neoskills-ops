@@ -108,14 +108,17 @@ function auth(roles = []) {
       return res.status(401).json({ error: 'Invalid token' });
     }
     try {
-      // Cached removal is rechecked against the DB so a restored employee
-      // regains access immediately, without waiting for a server restart.
-      if (removedUserIds.has(user.id)) {
-        const check = await query('SELECT removed_at FROM users WHERE id = $1', [user.id]);
-        if (check.rows.length && check.rows[0].removed_at)
-          return res.status(401).json({ error: 'Employee has been removed' });
-        removedUserIds.delete(user.id);
+      // Use the live role from the DB so admin changes (role switches,
+      // removals) apply immediately instead of waiting for a new token.
+      const fresh = await query('SELECT role, can_sell, can_create_batches, removed_at FROM users WHERE id = $1', [user.id]);
+      if (!fresh.rows.length || fresh.rows[0].removed_at) {
+        removedUserIds.add(user.id);
+        return res.status(401).json({ error: 'Employee has been removed' });
       }
+      removedUserIds.delete(user.id);
+      user.role = fresh.rows[0].role;
+      user.can_sell = !!fresh.rows[0].can_sell;
+      user.can_create_batches = !!fresh.rows[0].can_create_batches;
       if (roles.length && !roles.includes(user.role))
         return res.status(403).json({ error: 'Forbidden' });
       req.user = user;
@@ -283,7 +286,7 @@ app.post('/api/users', auth(['admin']), async (req, res) => {
   try {
     const { name, email, password, role = 'sales', status = 'active', phone, city, joined_date } = req.body;
     if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
-    if (!['sales', 'manager', 'admin', 'ops'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
+    if (!['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
     if (!['active', 'pending', 'rejected', 'on_leave', 'inactive'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
     const joined = normalizeJoinedDate(joined_date);
     if (!joined.ok) return res.status(400).json({ error: 'Invalid joined date' });
@@ -305,7 +308,7 @@ app.post('/api/users', auth(['admin']), async (req, res) => {
 app.put('/api/users/:id', auth(['admin']), async (req, res) => {
   try {
     const { role, status, can_sell, joined_date } = req.body;
-    if (role && !['sales', 'manager', 'admin', 'ops'].includes(role))
+    if (role && !['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'].includes(role))
       return res.status(400).json({ error: 'Invalid role' });
     if (status && !['active', 'pending', 'rejected', 'on_leave', 'inactive'].includes(status))
       return res.status(400).json({ error: 'Invalid status' });
@@ -709,7 +712,7 @@ app.get('/api/enrollments', auth(), async (req, res) => {
     if (isSeller) {
       conditions.push(`e.sales_user_id = $${params.length + 1}`);
       params.push(req.user.id);
-    } else if (role === 'ops') {
+    } else if (role === 'ops' || role === 'tech_support') {
       conditions.push(`e.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')`);
     }
 
@@ -1062,8 +1065,8 @@ app.post('/api/tasks', auth(), async (req, res) => {
   try {
     const { title, description, assignee_id, priority, due_date, status } = req.body;
     if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
-    const isSales = req.user.role === 'sales';
-    let finalAssignee = isSales ? (assignee_id ? parseInt(assignee_id) : req.user.id) : (assignee_id || null);
+    const isSelfScoped = ['sales', 'ops', 'tech_support'].includes(req.user.role);
+    let finalAssignee = isSelfScoped ? (assignee_id ? parseInt(assignee_id) : req.user.id) : (assignee_id || null);
     const assignedToOther = finalAssignee && finalAssignee !== req.user.id;
     const initialStatus = TASK_STATUSES.includes(status) ? status : 'todo';
     const result = await query(
@@ -1110,7 +1113,7 @@ app.get('/api/tasks', auth(), async (req, res) => {
     if (role === 'sales') {
       sql += ' WHERE (t.assignee_id = $1 OR t.created_by = $1)';
       params.push(req.user.id);
-    } else if (role === 'ops') {
+    } else if (role === 'ops' || role === 'tech_support') {
       sql += ' WHERE (t.assignee_id = $1 OR t.created_by = $1)';
       params.push(req.user.id);
     }
@@ -1952,7 +1955,7 @@ app.get('/api/payments', auth(), async (req, res) => {
     if (role === 'sales') {
       conditions.push(`p.sales_user_id = $${params.length + 1}`);
       params.push(req.user.id);
-    } else if (role === 'ops') {
+    } else if (role === 'ops' || role === 'tech_support') {
       conditions.push(`p.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')`);
     }
 
@@ -2643,7 +2646,7 @@ app.get('/api/dashboard/summary', auth(), async (req, res) => {
       userFilter = 'AND p.sales_user_id = $1';
       enrollFilter = 'AND e.sales_user_id = $1';
       params.push(req.user.id);
-    } else if (role === 'ops') {
+    } else if (role === 'ops' || role === 'tech_support') {
       userFilter = "AND p.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')";
       enrollFilter = "AND e.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')";
     }
@@ -2675,7 +2678,7 @@ app.get('/api/dashboard/summary', auth(), async (req, res) => {
   }
 });
 
-app.get('/api/dashboard/team', auth(['admin', 'manager', 'ops', 'sales']), async (req, res) => {
+app.get('/api/dashboard/team', auth(['admin', 'manager', 'ops', 'sales', 'tech_support']), async (req, res) => {
   try {
     const { month } = req.query;
     const m = /^\d{4}-\d{2}$/.test(month || '') ? month : new Date().toISOString().slice(0, 7);
@@ -3373,7 +3376,7 @@ app.get('/api/dashboard/hr-overview', auth(), async (req, res) => {
     const isHR = req.user.role === 'hr';
     if (!isHR) return res.status(403).json({ error: 'HR only' });
     const [teamRes, tasksRes, enrollmentsRes, recentActivity] = await Promise.all([
-      query(`SELECT id, name, email, role, status, phone, city, created_at FROM users WHERE role IN ('sales','manager','admin','ops','hr') ORDER BY name`),
+      query(`SELECT id, name, email, role, status, phone, city, created_at FROM users WHERE role IN ('sales','manager','admin','ops','hr','tech_support') ORDER BY name`),
       query(`SELECT status, COUNT(*) as count FROM tasks GROUP BY status`),
       query(`SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status = 'active') as active, COUNT(*) FILTER (WHERE status = 'completed') as completed FROM enrollments`),
       query(`SELECT ta.*, u.name as user_name FROM task_activities ta LEFT JOIN users u ON u.id = ta.user_id ORDER BY ta.created_at DESC LIMIT 20`),
@@ -3606,7 +3609,7 @@ app.get('/api/reports/category', auth(['admin', 'manager', 'ops']), async (req, 
     if (role === 'sales') {
       conditions.push(`e.sales_user_id = $${params.length + 1}`);
       params.push(req.user.id);
-    } else if (role === 'ops') {
+    } else if (role === 'ops' || role === 'tech_support') {
       conditions.push(`e.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')`);
     }
     if (category) {
@@ -3941,7 +3944,7 @@ async function init() {
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
         password TEXT NOT NULL,
-        role TEXT DEFAULT 'sales' CHECK (role IN ('sales', 'manager', 'admin', 'ops')),
+        role TEXT DEFAULT 'sales' CHECK (role IN ('sales', 'manager', 'admin', 'ops', 'hr', 'tech_support')),
         status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'rejected')),
         phone TEXT,
         city TEXT,
@@ -4331,7 +4334,7 @@ async function init() {
       await query(`ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_payment_mode_check`);
       await query(`ALTER TABLE payments ADD CONSTRAINT payments_payment_mode_check CHECK (payment_mode IN ('upi', 'card', 'neft', 'cash', 'cheque', 'bank_transfer'))`);
       await query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`);
-      await query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('sales', 'manager', 'admin', 'ops', 'hr'))`);
+      await query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'))`);
       await query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check`);
       await query(`ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'pending', 'rejected', 'on_leave', 'inactive'))`);
       await query(`ALTER TABLE enrollments DROP CONSTRAINT IF EXISTS enrollments_status_check`);
