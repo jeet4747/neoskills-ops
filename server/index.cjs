@@ -2954,10 +2954,21 @@ app.get('/api/attendance/status', auth(), async (req, res) => {
     const { date } = req.query;
     const d = date || new Date().toISOString().slice(0, 10);
     const result = await query(
-      'SELECT id, punch_in, punch_out, status, break_start, break_end, total_break_minutes, connected_calls, nominations, summary, late_login FROM attendance WHERE user_id = $1 AND date = $2',
+      `SELECT a.id, a.punch_in, a.punch_out, a.status, a.break_start, a.break_end,
+              a.total_break_minutes, a.connected_calls, a.nominations, a.summary, a.late_login,
+              wm.mode AS work_mode
+       FROM attendance a
+       LEFT JOIN work_modes wm ON wm.user_id = a.user_id AND wm.date = a.date
+       WHERE a.user_id = $1 AND a.date = $2`,
       [req.user.id, d]
     );
-    res.json(result.rows[0] || null);
+    let row = result.rows[0] || null;
+    if (!row) {
+      // The person may have answered the work-mode prompt before punching in.
+      const wm = await query('SELECT mode FROM work_modes WHERE user_id = $1 AND date = $2', [req.user.id, d]);
+      if (wm.rows.length) row = { work_mode: wm.rows[0].mode };
+    }
+    res.json(row);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -3171,9 +3182,10 @@ app.get('/api/attendance/daily', auth(), async (req, res) => {
       `SELECT u.id AS user_id, u.name, u.role,
               a.punch_in, a.punch_out, a.status, a.late_login,
               a.break_start, a.break_end, a.total_break_minutes,
-              a.connected_calls, a.nominations
+              a.connected_calls, a.nominations, wm.mode AS work_mode
        FROM users u
        LEFT JOIN attendance a ON a.user_id = u.id AND a.date = $1::date
+       LEFT JOIN work_modes wm ON wm.user_id = u.id AND wm.date = $1::date
        WHERE u.status = 'active' AND u.id <> ALL($2)
        ORDER BY u.name`,
       [d, ATTENDANCE_EXCLUDED_IDS]
@@ -3188,8 +3200,9 @@ app.get('/api/attendance/today', auth(), async (req, res) => {
   try {
     const d = new Date().toISOString().slice(0, 10);
     const result = await query(
-      `SELECT a.user_id, u.name, u.role, a.punch_in, a.punch_out, a.status, a.late_login, a.break_start, a.total_break_minutes, a.connected_calls, a.nominations
+      `SELECT a.user_id, u.name, u.role, a.punch_in, a.punch_out, a.status, a.late_login, a.break_start, a.total_break_minutes, a.connected_calls, a.nominations, wm.mode AS work_mode
        FROM attendance a JOIN users u ON u.id = a.user_id
+       LEFT JOIN work_modes wm ON wm.user_id = a.user_id AND wm.date = a.date
        WHERE a.date = $1 AND a.user_id <> ALL($2)
        ORDER BY a.punch_in`,
       [d, ATTENDANCE_EXCLUDED_IDS]

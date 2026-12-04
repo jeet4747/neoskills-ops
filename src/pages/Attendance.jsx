@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { CalendarDays, Clock, Coffee, Hourglass, ChevronLeft, ChevronRight, Plane, UserX, Users, Pencil, Download } from 'lucide-react';
+import { CalendarDays, Clock, Coffee, Hourglass, ChevronLeft, ChevronRight, Plane, UserX, Users, Pencil, Download, Building2, Home, MapPin } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -20,6 +20,29 @@ const STATUS_META = {
   holiday: { label: 'Holiday', color: 'bg-amber-50 text-amber-600' },
   punch_out: { label: 'Worked', color: 'bg-gray-100 text-gray-600' },
 };
+
+function ModeBadge({ mode, onClick }) {
+  if (!mode) {
+    if (!onClick) return null;
+    return (
+      <button onClick={onClick} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors">
+        <MapPin size={10} /> Set location
+      </button>
+    );
+  }
+  const office = mode === 'office';
+  return (
+    <button
+      onClick={onClick}
+      disabled={!onClick}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${office ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'} ${onClick ? 'hover:opacity-80 cursor-pointer' : 'cursor-default'}`}
+      title={office ? 'Working from office' : 'Working from home'}
+    >
+      {office ? <Building2 size={10} /> : <Home size={10} />}
+      {office ? 'Office' : 'WFH'}
+    </button>
+  );
+}
 
 function fmt(t) {
   if (!t) return '—';
@@ -71,6 +94,23 @@ export default function Attendance() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [exportMonth, setExportMonth] = useState(today.slice(0, 7));
   const [exporting, setExporting] = useState(false);
+  const [modeModal, setModeModal] = useState(false);
+  const [savingMode, setSavingMode] = useState(false);
+
+  async function chooseWorkMode(mode) {
+    setSavingMode(true);
+    try {
+      await api.workMode.set(mode);
+      toast.success(mode === 'office' ? 'Marked as working from office' : 'Marked as working from home');
+      setModeModal(false);
+      loadOwn();
+      loadDaily();
+    } catch (e) {
+      toast.error(e.message || 'Could not save your location');
+    } finally {
+      setSavingMode(false);
+    }
+  }
 
   async function exportMonthly() {
     setExporting(true);
@@ -169,11 +209,14 @@ export default function Attendance() {
         <CardBody className="p-5">
           {!punch?.punch_in ? (
             <div className="flex items-center justify-between flex-wrap gap-3">
-              <p className="text-sm text-gray-400">You haven't punched in yet today.</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-sm text-gray-400">You haven't punched in yet today.</p>
+                <ModeBadge mode={punch?.work_mode} onClick={() => setModeModal(true)} />
+              </div>
               <PunchButton user={user} onChange={loadOwn} />
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               <div className="bg-gray-50 rounded-xl p-4 border border-gray-100">
                 <p className="text-[11px] text-gray-400">Login</p>
                 <p className="text-lg font-bold text-gray-900">{fmt(punch.punch_in)}</p>
@@ -189,6 +232,14 @@ export default function Attendance() {
               <div className="bg-emerald-50 rounded-xl p-4 border border-emerald-100">
                 <p className="text-[11px] text-emerald-500 flex items-center gap-1"><Hourglass size={12} /> Worked</p>
                 <p className="text-lg font-bold text-emerald-700">{ownWorked || '—'}</p>
+              </div>
+              <div className={`rounded-xl p-4 border ${punch.work_mode === 'office' ? 'bg-sky-50 border-sky-100' : punch.work_mode === 'wfh' ? 'bg-teal-50 border-teal-100' : 'bg-gray-50 border-gray-100'}`}>
+                <p className={`text-[11px] flex items-center gap-1 ${punch.work_mode === 'office' ? 'text-sky-500' : punch.work_mode === 'wfh' ? 'text-teal-600' : 'text-gray-400'}`}>
+                  {punch.work_mode === 'wfh' ? <Home size={12} /> : <Building2 size={12} />} Location
+                </p>
+                <button onClick={() => setModeModal(true)} className="text-lg font-bold text-gray-900 hover:underline" title="Change work location">
+                  {punch.work_mode === 'office' ? 'Office' : punch.work_mode === 'wfh' ? 'Work From Home' : 'Set location'}
+                </button>
               </div>
             </div>
           )}
@@ -236,6 +287,7 @@ export default function Attendance() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {time && <span className="text-xs text-gray-500">{time}</span>}
+                        <ModeBadge mode={r.work_mode} onClick={r.user_id === user?.id ? () => setModeModal(true) : undefined} />
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold text-gray-600`}>
                           <span className={`w-2 h-2 rounded-full ${dot}`} />
                           {label}
@@ -332,7 +384,10 @@ export default function Attendance() {
                           </span>
                           <div className="min-w-0">
                             <p className="text-[13px] font-semibold text-gray-900 truncate">{r.name}</p>
-                            <p className="text-[10px] text-gray-400 capitalize">{r.role}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-[10px] text-gray-400 capitalize">{r.role}</p>
+                              <ModeBadge mode={r.work_mode} onClick={r.user_id === user?.id ? () => setModeModal(true) : undefined} />
+                            </div>
                           </div>
                         </div>
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${meta.color}`}>
@@ -417,6 +472,30 @@ export default function Attendance() {
             </div>
           </form>
         )}
+      </Modal>
+
+      <Modal open={modeModal} onClose={() => setModeModal(false)} title="Where are you working from today?" size="sm">
+        <p className="text-sm text-gray-500 mb-5">Update your work location for today.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            disabled={savingMode}
+            onClick={() => chooseWorkMode('office')}
+            className="flex flex-col items-center gap-2 rounded-xl border-2 border-primary-100 bg-primary-50 px-4 py-6 text-primary-700 hover:border-primary-400 hover:bg-primary-100 transition-colors disabled:opacity-60"
+          >
+            <Building2 size={26} />
+            <span className="text-sm font-semibold">Office</span>
+          </button>
+          <button
+            type="button"
+            disabled={savingMode}
+            onClick={() => chooseWorkMode('wfh')}
+            className="flex flex-col items-center gap-2 rounded-xl border-2 border-emerald-100 bg-emerald-50 px-4 py-6 text-emerald-700 hover:border-emerald-400 hover:bg-emerald-100 transition-colors disabled:opacity-60"
+          >
+            <Home size={26} />
+            <span className="text-sm font-semibold">Work From Home</span>
+          </button>
+        </div>
       </Modal>
     </div>
   );

@@ -7,8 +7,8 @@ import { useToast } from '../../context/ToastContext';
 
 const IST_DATE = () => new Date().toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 10);
 
-// Ask team members once a day whether they are working from the office or home.
-// Admins are skipped, and the answer is stored per user per day on the server.
+// Ask each user once a day whether they are working from the office or home.
+// The answer is stored per user per day on the server and shown on Attendance.
 export default function WorkModePrompt() {
   const { user } = useAuth();
   const toast = useToast();
@@ -16,7 +16,7 @@ export default function WorkModePrompt() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!user || user.role === 'admin') return undefined;
+    if (!user) return undefined;
     let cancelled = false;
     const skipKey = `workModePromptSkipped:${user.id}:${IST_DATE()}`;
     try {
