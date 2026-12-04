@@ -5,6 +5,7 @@ import Sidebar from './Sidebar';
 import NotificationsBell from './NotificationsBell';
 import PushPrompt from './PushPrompt';
 import MotivationPopup from './MotivationPopup';
+import WorkModePrompt from '../Attendance/WorkModePrompt';
 import DiwaliWishes from '../festive/DiwaliWishes';
 import DiwaliEntryCelebration from '../festive/DiwaliEntryCelebration';
 import { useAuth } from '../../context/AuthContext';
@@ -95,6 +96,7 @@ export default function AppLayout() {
         </main>
       </div>
       <PushPrompt />
+      <WorkModePrompt />
       {!diwaliOpen && <MotivationPopup />}
       <DiwaliWishes open={diwaliOpen} onClose={closeDiwali} />
       <DiwaliEntryCelebration active={celebrate} />

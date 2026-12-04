@@ -301,6 +301,10 @@ export const api = {
     },
     dailyReport: (from, to) => request(`/attendance/daily-report${from && to ? `?from=${from}&to=${to}` : ''}`),
   },
+  workMode: {
+    today: () => request('/work-mode/today'),
+    set: (mode) => request('/work-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
+  },
   plannedLeaves: {
     list: (params = {}) => {
       const q = new URLSearchParams(params).toString();

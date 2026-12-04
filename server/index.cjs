@@ -30,6 +30,10 @@ function getAttendanceWorkbookBuilder() {
 // never the server's timezone (Render runs UTC) or the batch's training month.
 const istMonthStr = (d) => new Date(d ?? Date.now()).toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
 
+// Kanban columns, in board order. "fixed" holds standing/repeating tasks.
+const TASK_STATUSES = ['todo', 'in_progress', 'done', 'fixed'];
+const TASK_STATUS_LABELS = { todo: 'To Do', in_progress: 'In Progress', done: 'Done', fixed: 'Fixed Task' };
+
 const app = express();
 const PORT = process.env.PORT || 4000;
 const JWT_SECRET = process.env.JWT_SECRET || 'neosecret2026';
@@ -1056,12 +1060,12 @@ app.post('/api/deletion-requests/:id/reject', auth(['admin', 'manager']), async 
 
 app.post('/api/tasks', auth(), async (req, res) => {
   try {
-    const { title, description, assignee_id, priority, due_date } = req.body;
+    const { title, description, assignee_id, priority, due_date, status } = req.body;
     if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
     const isSales = req.user.role === 'sales';
     let finalAssignee = isSales ? (assignee_id ? parseInt(assignee_id) : req.user.id) : (assignee_id || null);
     const assignedToOther = finalAssignee && finalAssignee !== req.user.id;
-    const initialStatus = 'todo';
+    const initialStatus = TASK_STATUSES.includes(status) ? status : 'todo';
     const result = await query(
       `INSERT INTO tasks (title, description, status, priority, assignee_id, created_by, due_date)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
@@ -1167,7 +1171,7 @@ app.put('/api/tasks/:id', auth(), async (req, res) => {
 app.put('/api/tasks/:id/status', auth(), async (req, res) => {
   try {
     const { status } = req.body;
-    const valid = ['todo', 'in_progress', 'done'];
+    const valid = TASK_STATUSES;
     if (!valid.includes(status)) return res.status(400).json({ error: 'Invalid status' });
     const existing = await query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing.rows.length) return res.status(404).json({ error: 'Task not found' });
@@ -1187,7 +1191,7 @@ app.put('/api/tasks/:id/status', auth(), async (req, res) => {
       );
       sendPushNotification(task.assignee_id, 'Task Completed', `"${task.title}" marked as done.`, notifRes.rows[0].id);
     }
-    const statusLabels = { todo: 'To Do', in_progress: 'In Progress', done: 'Done' };
+    const statusLabels = TASK_STATUS_LABELS;
     await query(
       'INSERT INTO task_activities (task_id, user_id, action, details) VALUES ($1, $2, $3, $4)',
       [req.params.id, req.user.id, 'moved', `Moved from "${statusLabels[task.status]}" to "${statusLabels[status]}"`]
@@ -1208,6 +1212,37 @@ app.delete('/api/tasks/:id', auth(), async (req, res) => {
      res.status(500).json({ error: e.message });
    }
  });
+
+// Daily "Office or Work From Home?" check-in shown after login.
+const istDateStr = () => new Date(Date.now()).toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 10);
+
+app.get('/api/work-mode/today', auth(), async (req, res) => {
+  try {
+    const result = await query(
+      'SELECT mode, date FROM work_modes WHERE user_id = $1 AND date = $2',
+      [req.user.id, istDateStr()]
+    );
+    res.json({ mode: result.rows[0]?.mode || null, date: istDateStr() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/work-mode', auth(), async (req, res) => {
+  try {
+    const { mode } = req.body;
+    if (!['office', 'wfh'].includes(mode)) return res.status(400).json({ error: 'Mode must be office or wfh' });
+    const result = await query(
+      `INSERT INTO work_modes (user_id, date, mode) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, date) DO UPDATE SET mode = EXCLUDED.mode, created_at = NOW()
+       RETURNING *`,
+      [req.user.id, istDateStr(), mode]
+    );
+    res.json(result.rows[0]);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 app.get('/api/task-labels', auth(), async (req, res) => {
   try {
@@ -4124,7 +4159,7 @@ async function init() {
         id SERIAL PRIMARY KEY,
         title TEXT NOT NULL,
         description TEXT,
-        status TEXT DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'done')),
+        status TEXT DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'done', 'fixed')),
         priority TEXT DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
         assignee_id INTEGER REFERENCES users(id),
         created_by INTEGER REFERENCES users(id),
@@ -4157,6 +4192,14 @@ async function init() {
         action TEXT NOT NULL,
         details TEXT,
         created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS work_modes (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        date DATE NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('office', 'wfh')),
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (user_id, date)
       );
       CREATE TABLE IF NOT EXISTS push_subscriptions (
         id SERIAL PRIMARY KEY,
@@ -4300,7 +4343,7 @@ async function init() {
       await query(`ALTER TABLE tasks ALTER COLUMN status SET DEFAULT 'todo'`);
       await query(`UPDATE tasks SET status = 'todo' WHERE status IN ('backlog', 'in_review')`);
       await query(`ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_status_check`);
-      await query(`ALTER TABLE tasks ADD CONSTRAINT tasks_status_check CHECK (status IN ('todo', 'in_progress', 'done'))`);
+      await query(`ALTER TABLE tasks ADD CONSTRAINT tasks_status_check CHECK (status IN ('todo', 'in_progress', 'done', 'fixed'))`);
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS training_month TEXT`);
       await query(`UPDATE enrollments SET training_month = to_char(created_at, 'YYYY-MM') WHERE training_month IS NULL OR training_month = ''`);
       await query(`ALTER TABLE batches ADD COLUMN IF NOT EXISTS zoom_link TEXT`);

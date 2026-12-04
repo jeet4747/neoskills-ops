@@ -10,6 +10,7 @@ const COLUMNS = [
   { key: 'todo', label: 'To Do', color: 'bg-blue-50', dot: 'bg-blue-500' },
   { key: 'in_progress', label: 'In Progress', color: 'bg-amber-50', dot: 'bg-amber-500' },
   { key: 'done', label: 'Done', color: 'bg-emerald-50', dot: 'bg-emerald-500' },
+  { key: 'fixed', label: 'Fixed Task', color: 'bg-violet-50', dot: 'bg-violet-500' },
 ];
 
 const PRIORITY_LABELS = { low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
@@ -41,7 +42,7 @@ export default function Tasks() {
   const [allLabels, setAllLabels] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '' });
+  const [form, setForm] = useState({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status: 'todo' });
   const [saving, setSaving] = useState(false);
   const [draggedTask, setDraggedTask] = useState(null);
 
@@ -94,8 +95,8 @@ export default function Tasks() {
     return filteredTasks.filter((t) => t.status === status);
   }
 
-  function openCreate() {
-    setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '' });
+  function openCreate(status = 'todo') {
+    setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status });
     setShowCreate(true);
   }
 
@@ -122,6 +123,7 @@ export default function Tasks() {
         assignee_id: form.assignee_id ? parseInt(form.assignee_id) : null,
         priority: form.priority,
         due_date: form.due_date || null,
+        status: form.status || 'todo',
       });
       toast.success('Task created');
       setShowCreate(false);
@@ -273,6 +275,9 @@ export default function Tasks() {
                   <div className={`w-2 h-2 rounded-full ${col.dot}`} />
                   <h3 className="text-sm font-semibold text-gray-700">{col.label}</h3>
                   <span className="text-xs font-medium text-gray-500 bg-white/60 px-1.5 py-0.5 rounded-md">{colTasks.length}</span>
+                  <button onClick={() => openCreate(col.key)} className="ml-auto p-1 text-gray-400 hover:text-primary-600 hover:bg-white/60 rounded-md transition-colors" title={`Add to ${col.label}`}>
+                    <Plus size={14} />
+                  </button>
                 </div>
                 <div
                   className={`min-h-[200px] rounded-b-xl p-2 space-y-2 transition-colors ${draggedTask ? 'border-2 border-dashed border-gray-300 hover:border-primary-400 hover:bg-primary-50/30' : ''}`}
@@ -382,9 +387,17 @@ export default function Tasks() {
               </select>
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">Due date</label>
-            <input type="date" className="input-field" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Column</label>
+              <select className="input-field" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {COLUMNS.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Due date</label>
+              <input type="date" className="input-field" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            </div>
           </div>
           <div className="flex justify-end gap-3 pt-2 border-t">
             <button type="button" onClick={() => setShowCreate(false)} className="btn-secondary">Cancel</button>
