@@ -2630,6 +2630,7 @@ app.get('/api/dashboard/summary', auth(), async (req, res) => {
         (SELECT COUNT(*) FROM enrollments e WHERE e.status IN ('active', 'waiting_approval') ${enrollFilter} ${createdFilter}) as active_enrollments,
         (SELECT COUNT(*) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as total_enrollments,
         (SELECT COUNT(*) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as month_total_enrollments,
+        (SELECT COALESCE(SUM(e.total_amount), 0) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as total_business,
         (SELECT COUNT(*) FROM payments p WHERE p.status = 'pending_approval' ${userFilter} ${collectionFilter}) as pending_approvals
     `, params);
 

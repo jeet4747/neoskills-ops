@@ -42,6 +42,7 @@ export function GradientStatsCard({ icon: Icon, label, value, color = 'primary',
     amber: 'from-amber-500 to-orange-600',
     blue: 'from-sky-500 to-blue-600',
     red: 'from-red-500 to-rose-600',
+    purple: 'from-violet-500 to-purple-600',
   };
 
   return (

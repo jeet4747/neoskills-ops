@@ -203,18 +203,19 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-5">
         <GradientStatsCard icon={DollarSign} label="Payment Received" value={fmtINR(summary?.total_revenue || 0)} color="primary" />
         <GradientStatsCard icon={Clock} label="Pending Collection" value={fmtINR(summary?.total_pending || 0)} color="amber" onClick={openPendingCollections} />
         <GradientStatsCard icon={Users} label="Payment Pending Candidates" value={summary?.active_enrollments || 0} color="emerald" onClick={openPendingCollections} />
+        <GradientStatsCard icon={Briefcase} label="Total Business" value={fmtINR(summary?.total_business || 0)} color="blue" />
         {isManager ? (
           isAdmin ? (
-            <GradientStatsCard icon={TrendingUp} label="Total Nominations (This Month)" value={summary?.month_total_enrollments || 0} color="blue" />
+            <GradientStatsCard icon={TrendingUp} label="Total Nominations (This Month)" value={summary?.month_total_enrollments || 0} color="purple" />
           ) : (
             <GradientStatsCard icon={AlertCircle} label="Approval Needed" value={summary?.pending_approvals || 0} color="red" />
           )
         ) : (
-          <GradientStatsCard icon={TrendingUp} label="Total Nominations" value={summary?.total_enrollments || 0} color="blue" />
+          <GradientStatsCard icon={TrendingUp} label="Total Nominations" value={summary?.total_enrollments || 0} color="purple" />
         )}
       </div>
 
@@ -271,11 +272,40 @@ export default function Dashboard() {
           id: t.user_id, name: t.user_name, achieved: 0,
           target: Number(t.target_amount), hasTarget: true,
         }));
+        const teamTotalTarget = rows.reduce((s, r) => s + (r.hasTarget ? (Number(r.target) || 0) : 0), 0);
+        const teamTotalAchieved = rows.reduce((s, r) => s + (Number(r.achieved) || 0), 0);
+        const teamPct = teamTotalTarget ? Math.min(100, Math.round((teamTotalAchieved / teamTotalTarget) * 100)) : 0;
         return (
           <Card>
             <CardHeader>
-              <h3 className="font-semibold text-gray-900">Team Targets — {currentMonthLabel}</h3>
+              <div className="flex items-center justify-between gap-4">
+                <h3 className="font-semibold text-gray-900">Team Targets — {currentMonthLabel}</h3>
+                <div className="text-right">
+                  <p className="text-xs text-gray-400 uppercase tracking-wider">Team Total</p>
+                  <p className="text-sm font-bold text-gray-900">
+                    {teamTotalAchieved} <span className="text-xs font-normal text-gray-400">/ {teamTotalTarget} achieved</span>
+                  </p>
+                </div>
+              </div>
             </CardHeader>
+            <CardBody className="p-0">
+              <div className="px-5 pt-4">
+                <div className="bg-primary-50 rounded-xl p-4 border border-primary-100">
+                  <div className="flex items-end justify-between mb-2">
+                    <div>
+                      <p className="text-xs font-medium text-primary-700 uppercase tracking-wider">Total Team Target</p>
+                      <p className="text-2xl font-bold text-gray-900 mt-0.5">
+                        {teamTotalAchieved} <span className="text-sm font-normal text-gray-400">/ {teamTotalTarget}</span>
+                      </p>
+                    </div>
+                    <p className={`text-lg font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{teamPct}%</p>
+                  </div>
+                  <div className="w-full bg-primary-100 rounded-full h-2.5">
+                    <div className="h-2.5 rounded-full transition-all duration-500"
+                      style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#003B7A' }} />
+                  </div>
+                </div>
+              </div>
             <CardBody className="p-0">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
                 {rows.map((r) => {
