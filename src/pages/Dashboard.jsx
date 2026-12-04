@@ -306,7 +306,6 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
-            <CardBody className="p-0">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
                 {rows.map((r) => {
                   const pct = r.hasTarget && r.target ? Math.min(100, Math.round((r.achieved / r.target) * 100)) : 0;
