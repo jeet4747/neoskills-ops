@@ -18,6 +18,17 @@ function fmtDate(d) {
   return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+function docMeta(docType) {
+  const v = String(docType || '').toLowerCase();
+  if (v === 'quotation' || v.includes('quotation')) {
+    return { key: 'quotation', heading: 'QUOTATION', numberLabel: 'Quotation No.', dateLabel: 'Quotation Date' };
+  }
+  if (v === 'proforma' || v.includes('proforma')) {
+    return { key: 'proforma', heading: 'PROFORMA INVOICE', numberLabel: 'Proforma No.', dateLabel: 'Proforma Date' };
+  }
+  return { key: 'invoice', heading: 'TAX INVOICE', numberLabel: 'Invoice No.', dateLabel: 'Invoice Date' };
+}
+
 function generateGstInvoice(data) {
   const doc = new PDFDocument({ size: 'A4', margin: 40 });
   doc.registerFont('DV', FONT_PATH);
@@ -29,6 +40,7 @@ function generateGstInvoice(data) {
   const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const m = doc.page.margins.left;
 
+  const meta = docMeta(data.doc_type);
   const items = (data.items || []).map((it, i) => ({
     no: i + 1,
     description: it.description || '',
@@ -47,14 +59,17 @@ function generateGstInvoice(data) {
   doc.font('DVB').fontSize(16).fillColor(DARK).text(data.entity_name || 'NeoSkills', m + 125, 22);
   doc.font('DV').fontSize(8).fillColor(GRAY);
   doc.text(data.supplier_address || '', m + 125, 46, { width: W - 170, lineGap: 2 });
-  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(String(data.doc_type || 'Tax Invoice').toUpperCase(), doc.page.width - m - 180, 22, { width: 180, align: 'right' });
+  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(meta.heading, doc.page.width - m - 180, 22, { width: 180, align: 'right' });
 
   y = 130;
 
   // ---------- Meta row ----------
-  doc.font('DV').fontSize(9).fillColor(GRAY).text(`Invoice Date: ${fmtDate(data.invoice_date)}`, m, y);
+  doc.font('DV').fontSize(9).fillColor(GRAY).text(`${meta.dateLabel}: ${fmtDate(data.invoice_date)}`, m, y);
   doc.text(`Reference: ${data.reference || ''}`, m, y + 14);
-  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(`Invoice No.: ${data.invoice_number || ''}`, doc.page.width - m - 230, y, { width: 230, align: 'right' });
+  if (meta.key === 'quotation') {
+    doc.text(`Valid Until: ${fmtDate(data.valid_until)}`, m, y + 28);
+  }
+  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(`${meta.numberLabel}: ${data.invoice_number || ''}`, doc.page.width - m - 230, y, { width: 230, align: 'right' });
 
   y += 42;
   doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();
@@ -142,6 +157,11 @@ function generateGstInvoice(data) {
   doc.font('DVB').fontSize(8).fillColor(DARK).text(`Total Cost In Words (${CURRENCY}):`, m, y + 4);
   doc.font('DV').fontSize(8).fillColor(GRAY).text(toWords(data.total_amount || 0), m, y + 16, { width: W - 210, lineGap: 2 });
   y += 42;
+
+  if (meta.key !== 'invoice') {
+    doc.font('DVB').fontSize(9).fillColor(DARK).text('Note: This is not a tax invoice.', m, y, { width: W });
+    y += 18;
+  }
 
   // ---------- For / Bank details + POC ----------
   doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();

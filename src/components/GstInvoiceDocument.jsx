@@ -24,6 +24,13 @@ function dateLabel(value) {
     : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+function normalizeDocType(value) {
+  const v = String(value || '').toLowerCase();
+  if (v === 'quotation' || v.includes('quotation')) return 'quotation';
+  if (v === 'proforma' || v.includes('proforma')) return 'proforma';
+  return 'invoice';
+}
+
 export default function GstInvoiceDocument({ form, settings, totals, doc }) {
   const symbol = SYMBOLS[doc.currency] || '';
   const money = (value) => `${symbol ? `${symbol} ` : ''}${Number(value || 0).toLocaleString('en-IN', {
@@ -32,10 +39,12 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
   const terms = doc.terms
     ? doc.terms.split('\n').map((line) => line.replace(/^\s*\d+[.)]\s*/, '')).filter(Boolean)
     : settingsTerms(settings);
-  const isQuotation = doc.docType === 'Quotation';
-  const isProforma = doc.docType === 'Proforma Invoice';
-  const numberLabel = isQuotation ? 'Quotation No.' : isProforma ? 'Proforma No.' : 'Invoice No.';
-  const subtitle = isQuotation ? 'Quotation for Training Services' : isProforma ? 'Proforma Invoice for Recipient' : 'Original for Recipient';
+  const docType = normalizeDocType(doc.docType);
+  const isQuotation = docType === 'quotation';
+  const isInvoice = docType === 'invoice';
+  const heading = isQuotation ? 'QUOTATION' : docType === 'proforma' ? 'PROFORMA INVOICE' : 'TAX INVOICE';
+  const numberLabel = isQuotation ? 'Quotation No.' : docType === 'proforma' ? 'Proforma No.' : 'Invoice No.';
+  const subtitle = isQuotation ? 'Quotation for Training Services' : docType === 'proforma' ? 'Proforma Invoice for Recipient' : 'Original for Recipient';
   const entity = settings.entity_name || 'NeoSkills';
   const taxRows = totals.exportBill ? (
     <div><span>IGST (0%) — Export / Zero Rated</span><span>{money(0)}</span></div>
@@ -70,10 +79,10 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
 
         <section className="gst-title-wrap">
           <div>
-            <div className="gst-title">{doc.docType.toUpperCase()}</div>
+            <div className="gst-title">{heading}</div>
             <div className="gst-subtitle">{subtitle}</div>
           </div>
-          {!isQuotation && !isProforma && form.status && (
+          {isInvoice && form.status && (
             <span className={`gst-status gst-status-${form.status}`}>{form.status.toUpperCase()}</span>
           )}
         </section>
@@ -94,6 +103,7 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
             <div className="in gst-kv">
               <div><span>{numberLabel}</span><b>{form.invoice_number || (form.id ? `#${form.id}` : 'Draft')}</b></div>
               <div><span>Date</span><b>{dateLabel(form.invoice_date)}</b></div>
+              {isQuotation && <div><span>Valid Until</span><b>{dateLabel(form.valid_until)}</b></div>}
               <div><span>Reference</span><b>{form.reference || '-'}</b></div>
               <div><span>Place of Supply</span><b>{form.state_name || settings.state || '-'} ({form.state_code || settings.state_code || '00'})</b></div>
             </div>
@@ -153,6 +163,10 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
             <div className="gst-muted gst-sig-note">This is a system-generated document and does not require a physical signature.</div>
           </div>
         </div>
+
+        {!isInvoice && (
+          <div className="gst-note">This is not a tax invoice.</div>
+        )}
 
         {terms.length > 0 && (
           <div className="gst-terms">

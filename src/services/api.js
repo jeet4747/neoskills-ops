@@ -240,6 +240,7 @@ export const api = {
     create: (data) => request('/gst-invoices', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/gst-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/gst-invoices/${id}`, { method: 'DELETE' }),
+    convert: (id) => request(`/gst-invoices/${id}/convert`, { method: 'POST' }),
     downloadPdf: async (id, filename) => {
       const token = localStorage.getItem('token');
       const res = await fetch(`${BASE}/gst-invoices/${id}/pdf`, { headers: { Authorization: `Bearer ${token}` } });
