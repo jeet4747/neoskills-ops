@@ -11,6 +11,7 @@ const { generateReceipt } = require('./receipt.cjs');
 const { generateInvoice } = require('./invoice.cjs');
 const { buildGst, fiscalYearParts, toWords } = require('./gst.cjs');
 const { generateGstInvoice } = require('./gst_invoice.cjs');
+const { generateGstQuotation } = require('./gst_quotation.cjs');
 const { BRANDS } = require('./brands.cjs');
 const { MODULE_GROUPS, matchKey, canonicalModule } = require('./module-groups.cjs');
 
@@ -2514,10 +2515,11 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
        subtotal, round_off, total_amount, amount_in_words,
        supplier_gstin, supplier_address, bank_account_name, bank_account_number, bank_ifsc,
        doc_type, tax_mode, tax_rate, currency, theme_color, font_size, logo_data, terms_override,
+       subject, intro_text, acceptance_text,
        enrollment_id, created_by, valid_until, source_invoice_id
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,
-       $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46
+       $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48
      ) RETURNING *`,
     [number, prefix, seq, fy.label, date, body.reference,
      body.student_name, body.company, body.location, body.city, body.state, body.state_code, body.customer_gstin, body.poc, status,
@@ -2527,6 +2529,7 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
      settings.gstin, settings.address, settings.bank_account_name, settings.bank_account_number, settings.bank_ifsc,
      type, body.tax_mode || 'exclusive', body.tax_rate || settings.tax_rate || 18,
      body.currency || 'INR', body.theme_color || '#1f4e79', body.font_size || 13, body.logo_data || null, body.terms_override || null,
+     body.subject || null, body.intro_text || null, body.acceptance_text || null,
      body.enrollment_id || null, createdBy, validUntil, sourceInvoiceId || null]
   );
   return result.rows[0];
@@ -2669,8 +2672,8 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
          subtotal = $25, round_off = $26, total_amount = $27, amount_in_words = $28,
          doc_type = $29, tax_mode = $30, tax_rate = $31, currency = $32,
          theme_color = $33, font_size = $34, logo_data = $35, terms_override = $36,
-         valid_until = $37
-       WHERE id = $38 RETURNING *`,
+         subject = $37, intro_text = $38, acceptance_text = $39, valid_until = $40
+       WHERE id = $41 RETURNING *`,
       [invoiceNumber, prefix, sequence, fiscalYear,
        invoiceDate, b.reference, b.student_name, b.company,
        b.location, b.city, b.state, b.state_code, b.customer_gstin,
@@ -2679,6 +2682,7 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
        c.subtotal, c.round_off, c.total, toWords(c.total),
        docType, b.tax_mode || 'exclusive', b.tax_rate || settings.tax_rate || 18,
        b.currency || 'INR', b.theme_color || '#1f4e79', b.font_size || 13, b.logo_data || null, b.terms_override || null,
+       b.subject || null, b.intro_text || null, b.acceptance_text || null,
        validUntil, req.params.id]
     );
     res.json(result.rows[0]);
@@ -2732,12 +2736,14 @@ app.get('/api/gst-invoices/:id/pdf', auth(['admin', 'manager', 'ops']), async (r
     if (!result.rows.length) return res.status(404).json({ error: 'Invoice not found' });
     const inv = result.rows[0];
     const settings = await getGstSettings();
-    const pdf = await generateGstInvoice({
+    const docType = normalizeGstDocType(inv.doc_type);
+    const payload = {
       ...inv,
       items: inv.items,
       entity_name: settings.entity_name,
       supplier_address: inv.supplier_address || settings.address,
       phone: settings.phone,
+      website: settings.website,
       pan: settings.pan,
       sac: inv.sac || settings.sac,
       sac_description: settings.sac_description,
@@ -2749,9 +2755,13 @@ app.get('/api/gst-invoices/:id/pdf', auth(['admin', 'manager', 'ops']), async (r
       terms: inv.terms_override
         ? String(inv.terms_override).split('\n').map((line) => line.replace(/^\s*\d+[.)]\s*/, '')).filter(Boolean)
         : settings.terms,
-    });
+    };
+    const pdf = docType === 'quotation'
+      ? await generateGstQuotation(payload)
+      : await generateGstInvoice(payload);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="GST-${inv.invoice_number}.pdf"`);
+    const fileLabel = docType === 'quotation' ? 'Quotation' : docType === 'proforma' ? 'Proforma' : 'GST';
+    res.setHeader('Content-Disposition', `attachment; filename="${fileLabel}-${inv.invoice_number}.pdf"`);
     res.send(pdf);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -4253,6 +4263,9 @@ async function init() {
         font_size INTEGER DEFAULT 13,
         logo_data TEXT,
         terms_override TEXT,
+        subject TEXT,
+        intro_text TEXT,
+        acceptance_text TEXT,
         enrollment_id INTEGER REFERENCES enrollments(id),
         valid_until DATE,
         source_invoice_id INTEGER REFERENCES gst_invoices(id),
@@ -4484,6 +4497,9 @@ async function init() {
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS font_size INTEGER DEFAULT 13`);
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS logo_data TEXT`);
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS terms_override TEXT`);
+      await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS subject TEXT`);
+      await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS intro_text TEXT`);
+      await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS acceptance_text TEXT`);
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS valid_until DATE`);
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS source_invoice_id INTEGER REFERENCES gst_invoices(id)`);
       await query(`CREATE TABLE IF NOT EXISTS gst_invoice_sequences (
@@ -4538,6 +4554,14 @@ async function init() {
       console.log('Enrollment columns migrated');
     } catch (e) {
       console.log('Migration note:', e.message);
+    }
+
+    try {
+      await query(`ALTER TABLE gst_invoices DROP CONSTRAINT IF EXISTS gst_invoices_doc_type_check`);
+      await query(`ALTER TABLE gst_invoices ADD CONSTRAINT gst_invoices_doc_type_check
+        CHECK (doc_type IN ('invoice', 'proforma', 'quotation'))`);
+    } catch (e) {
+      console.log('GST document type constraint note:', e.message);
     }
 
     try {

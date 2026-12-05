@@ -21,7 +21,7 @@ function dateLabel(value) {
   const d = new Date(value);
   return Number.isNaN(d.getTime())
     ? String(value)
-    : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
 function normalizeDocType(value) {
