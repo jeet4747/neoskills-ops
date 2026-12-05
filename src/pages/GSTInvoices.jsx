@@ -491,7 +491,8 @@ export default function GSTInvoices() {
     ) },
   ];
 
-  const showCollectedField = form.collectedOn || settings.inclusive || doc.taxMode === 'inclusive';
+  const showCollectedField = doc.docType !== 'quotation'
+    && (form.collectedOn || settings.inclusive || doc.taxMode === 'inclusive');
   const activeType = typeFilter === 'all' ? null : typeFilter;
   const pageTitle = PAGE_TITLES[typeFilter] || PAGE_TITLES.all;
   const countLabel = activeType ? DOC_LABELS[activeType].toLowerCase() : 'document';
