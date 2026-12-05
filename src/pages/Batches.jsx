@@ -51,7 +51,7 @@ function ProgressRing({ pct, size = 48, stroke = 4 }) {
 }
 
 export default function Batches() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const canManage = user && (user.role === 'admin' || user.role === 'manager' || user.role === 'ops');
   const canCreateBatches = true;
@@ -214,12 +214,16 @@ export default function Batches() {
           <button onClick={() => openDetail(b)} className="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium text-primary-700 hover:bg-primary-50 transition-colors border-r border-gray-100">
             <Eye size={15} /> View
           </button>
-          <button onClick={() => openEdit(b)} className="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium text-gray-600 hover:bg-gray-100 transition-colors border-r border-gray-100">
-            <Pencil size={15} /> Edit
-          </button>
-          <button onClick={() => setDeleteTarget(b)} className="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium text-red-500 hover:bg-red-50 transition-colors">
-            <Trash2 size={15} /> Delete
-          </button>
+          {!readOnly && (
+            <button onClick={() => openEdit(b)} className="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium text-gray-600 hover:bg-gray-100 transition-colors border-r border-gray-100">
+              <Pencil size={15} /> Edit
+            </button>
+          )}
+          {!readOnly && (
+            <button onClick={() => setDeleteTarget(b)} className="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium text-red-500 hover:bg-red-50 transition-colors">
+              <Trash2 size={15} /> Delete
+            </button>
+          )}
         </div>
       </div>
     );
@@ -286,7 +290,7 @@ export default function Batches() {
         </div>
         <div className="flex items-center gap-2">
           {canManage && <button onClick={exportBatches} className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 text-sm font-medium rounded-xl hover:bg-gray-50 transition-colors"><Download size={16} /> Export</button>}
-          {canCreateBatches && <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors"><Plus size={18} /> New Batch</button>}
+          {canCreateBatches && !readOnly && <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors"><Plus size={18} /> New Batch</button>}
         </div>
       </div>
 
@@ -451,7 +455,7 @@ export default function Batches() {
             <div className="flex flex-wrap gap-2">
               {canManage && <button onClick={exportRoster} className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 text-gray-700 text-xs font-medium rounded-xl hover:bg-gray-50"><Download size={14} /> Export</button>}
               {canManage && <button onClick={openInvite} className="flex items-center gap-1.5 px-3 py-2 bg-white border border-indigo-200 text-indigo-700 text-xs font-medium rounded-xl hover:bg-indigo-50"><Mail size={14} /> Zoom Invite</button>}
-              <button onClick={openAddStudents} className="flex items-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-xs font-medium rounded-xl hover:bg-primary-700"><UserPlus size={14} /> Add Students</button>
+              {!readOnly && <button onClick={openAddStudents} className="flex items-center gap-1.5 px-3 py-2 bg-primary-600 text-white text-xs font-medium rounded-xl hover:bg-primary-700"><UserPlus size={14} /> Add Students</button>}
             </div>
 
             {detailLoading ? (
@@ -460,7 +464,7 @@ export default function Batches() {
               <div className="text-center py-10 border-2 border-dashed border-gray-200 rounded-xl">
                 <Users size={32} className="mx-auto text-gray-300 mb-2" />
                 <p className="text-sm text-gray-500">No students yet.</p>
-                <button onClick={openAddStudents} className="mt-2 text-sm font-medium text-primary-600 hover:underline">Add students</button>
+                {!readOnly && <button onClick={openAddStudents} className="mt-2 text-sm font-medium text-primary-600 hover:underline">Add students</button>}
               </div>
             ) : (
               <div className="space-y-2">
@@ -481,7 +485,7 @@ export default function Batches() {
                           <div className={`h-1.5 rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-primary-500'}`} style={{ width: `${Math.min(100, pct)}%` }} />
                         </div>
                       </div>
-                      <button onClick={() => handleRemoveMember(m)} title="Remove candidate" className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><X size={14} /></button>
+                      {!readOnly && <button onClick={() => handleRemoveMember(m)} title="Remove candidate" className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><X size={14} /></button>}
                     </div>
                   );
                 })}

@@ -34,7 +34,7 @@ const HIDDEN_TEAM_MEMBER_IDS = [13];
 export default function Team() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { user: me } = useAuth();
+  const { user: me, readOnly } = useAuth();
   const [users, setUsers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -196,7 +196,7 @@ export default function Team() {
         </div>
       )}
 
-      {isAdmin && (
+      {!readOnly && isAdmin && (
         <div className="flex justify-end -mt-2">
           <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
             <UserPlus size={16} /> Add Member
@@ -420,7 +420,7 @@ export default function Team() {
                         </div>
                       </td>
                       <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        {isAdmin && String(u.id) !== String(me?.id) ? (
+                         {!readOnly && isAdmin && String(u.id) !== String(me?.id) ? (
                           <select
                             className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:border-primary-400"
                             value={u.role}
@@ -438,7 +438,7 @@ export default function Team() {
                         )}
                       </td>
                       <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        {isAdmin && String(u.id) !== String(me?.id) ? (
+                         {!readOnly && isAdmin && String(u.id) !== String(me?.id) ? (
                           <select
                             className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:border-primary-400"
                             value={u.status}

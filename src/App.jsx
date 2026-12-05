@@ -34,10 +34,12 @@ function ProtectedRoute({ children, roles, ids }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(user.role)) {
+  // Tech Support has read-only access to every screen.
+  const readOnlyRole = user.role === 'tech_support';
+  if (!readOnlyRole && roles && !roles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
-  if (ids && !ids.includes(user.id)) {
+  if (!readOnlyRole && ids && !ids.includes(user.id)) {
     return <Navigate to="/" replace />;
   }
   return children;

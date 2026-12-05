@@ -4,6 +4,7 @@ import {
   X, ArrowLeft, Copy, RefreshCw, User, Banknote, Settings2, FileCheck2,
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Table from '../components/ui/Table';
@@ -52,6 +53,7 @@ function emptyForm() {
 
 export default function Receipts() {
   const toast = useToast();
+  const { readOnly } = useAuth();
   const [mode, setMode] = useState('history');
   const [form, setForm] = useState(emptyForm());
   const [receipts, setReceipts] = useState([]);
@@ -325,12 +327,16 @@ export default function Receipts() {
         <button onClick={() => handleDownload(r.id, r.receipt_number)} disabled={downloading === r.id} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-primary-600" title="Download PDF">
           <Download size={15} />
         </button>
-        <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-primary-600" title="Edit">
-          <Pencil size={15} />
-        </button>
-        <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
-          <Trash2 size={15} />
-        </button>
+        {!readOnly && (
+          <>
+            <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-primary-600" title="Edit">
+              <Pencil size={15} />
+            </button>
+            <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
       </div>
     ) },
   ];
@@ -357,12 +363,14 @@ export default function Receipts() {
               Pending Receipts ({pendingEnrolls.length})
             </button>
           </div>
-          <button
-            onClick={() => setMode(mode === 'create' ? (pendingEnrolls.length ? 'pending' : 'history') : 'create')}
-            className={mode === 'create' ? 'btn-secondary flex items-center gap-2' : 'btn-primary flex items-center gap-2'}
-          >
-            <><Plus size={16} /> Create Receipt</>
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => setMode(mode === 'create' ? (pendingEnrolls.length ? 'pending' : 'history') : 'create')}
+              className={mode === 'create' ? 'btn-secondary flex items-center gap-2' : 'btn-primary flex items-center gap-2'}
+            >
+              <><Plus size={16} /> Create Receipt</>
+            </button>
+          )}
         </div>
       </div>
 
@@ -390,11 +398,11 @@ export default function Receipts() {
                   { key: 'paid_amount', label: 'Paid', render: (r) => <span className="text-emerald-600 font-medium">₹{Number(r.paid_amount).toLocaleString()}</span> },
                   { key: 'pending_amount', label: 'Pending', render: (r) => <span className="text-amber-600 font-medium">₹{Number(r.pending_amount).toLocaleString()}</span> },
                   { key: 'salesperson_name', label: 'Salesperson', render: (r) => <span className="text-xs text-gray-500">{r.salesperson_name}</span> },
-                  { key: 'actions', label: '', render: (r) => (
+                  ...(!readOnly ? [{ key: 'actions', label: '', render: (r) => (
                     <button onClick={() => { selectEnrollment(r); setMode('create'); }} className="btn-primary text-xs py-1.5 px-3 flex items-center gap-1">
                       <Plus size={13} /> Receipt
                     </button>
-                  ) },
+                  ) }] : []),
                 ]}
                 data={pendingEnrolls}
               />

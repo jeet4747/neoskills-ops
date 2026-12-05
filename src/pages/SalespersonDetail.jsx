@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Banknote, Users, Clock, TrendingUp, AlertCircle, Phone, Mail, ExternalLink, BookOpen, LayoutGrid, BadgePercent, CalendarDays } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend } from 'recharts';
 import { api } from '../services/api';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../context/ToastContext';import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { istMonth } from '../utils/ist';
 import Table from '../components/ui/Table';

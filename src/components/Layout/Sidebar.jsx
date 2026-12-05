@@ -45,7 +45,10 @@ export default function Sidebar({ open, onClose }) {
     { to: '/hiring', icon: Briefcase, label: 'Hiring', roles: ['hr'], ids: [19] },
   ];
 
-  const items = navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
+  // Tech Support can see every option, but the backend enforces read-only.
+  const items = user?.role === 'tech_support'
+    ? navItems
+    : navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
 
   return (
     <>

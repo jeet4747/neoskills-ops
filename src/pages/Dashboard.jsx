@@ -34,7 +34,7 @@ function fmtINR(n) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const navigate = useNavigate();
   const isHR = user?.role === 'hr';
   const canSell = user?.can_sell;
@@ -204,10 +204,10 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-5">
+        <GradientStatsCard icon={Briefcase} label="Total Business" value={fmtINR(summary?.total_business || 0)} color="blue" />
         <GradientStatsCard icon={DollarSign} label="Payment Received" value={fmtINR(summary?.total_revenue || 0)} color="primary" />
         <GradientStatsCard icon={Clock} label="Pending Collection" value={fmtINR(summary?.total_pending || 0)} color="amber" onClick={openPendingCollections} />
         <GradientStatsCard icon={Users} label="Payment Pending Candidates" value={summary?.active_enrollments || 0} color="emerald" onClick={openPendingCollections} />
-        <GradientStatsCard icon={Briefcase} label="Total Business" value={fmtINR(summary?.total_business || 0)} color="blue" />
         {isManager ? (
           isAdmin ? (
             <GradientStatsCard icon={TrendingUp} label="Total Nominations (This Month)" value={summary?.month_total_enrollments || 0} color="purple" />
@@ -552,7 +552,7 @@ export default function Dashboard() {
           </div>
           <div className="flex justify-end gap-3 pt-2 border-t">
             <button onClick={() => setEditingTarget(false)} className="btn-secondary">Cancel</button>
-            <button onClick={saveTarget} className="btn-primary px-6" disabled={!targetInput || parseFloat(targetInput) <= 0}>Save Target</button>
+            {!readOnly && (<button onClick={saveTarget} className="btn-primary px-6" disabled={!targetInput || parseFloat(targetInput) <= 0}>Save Target</button>)}
           </div>
         </div>
       </Modal>

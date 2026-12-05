@@ -3,6 +3,7 @@ import { Save, Building2, ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 
 const EMPTY = {
@@ -16,6 +17,7 @@ const EMPTY = {
 
 export default function GSTSettings() {
   const toast = useToast();
+  const { readOnly } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -78,6 +80,7 @@ export default function GSTSettings() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
+        <fieldset disabled={readOnly} className="space-y-5">
         <Card>
           <CardHeader><h3 className="font-semibold text-gray-900">Supplier / Entity</h3></CardHeader>
           <CardBody className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -148,11 +151,14 @@ export default function GSTSettings() {
         </Card>
 
         <div className="flex justify-end gap-3">
-          <button type="button" onClick={() => navigate('/')} className="btn-secondary">Cancel</button>
-          <button type="submit" className="btn-primary flex items-center gap-2 px-6" disabled={saving}>
-            <Save size={16} /> {saving ? 'Saving...' : 'Save Settings'}
-          </button>
+          <button type="button" onClick={() => navigate('/')} className="btn-secondary">{readOnly ? 'Back' : 'Cancel'}</button>
+          {!readOnly && (
+            <button type="submit" className="btn-primary flex items-center gap-2 px-6" disabled={saving}>
+              <Save size={16} /> {saving ? 'Saving...' : 'Save Settings'}
+            </button>
+          )}
         </div>
+        </fieldset>
       </form>
     </div>
   );

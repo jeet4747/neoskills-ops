@@ -95,7 +95,7 @@ function computeGst(form, settings, doc = {}) {
 
 export default function GSTInvoices() {
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState('register');
   const [form, setForm] = useState(emptyForm());
@@ -358,12 +358,16 @@ export default function GSTInvoices() {
         <button onClick={() => handleDownload(r)} disabled={downloading === r.id} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-primary-600" title="Download PDF">
           <Download size={15} />
         </button>
-        <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-blue-600" title="Edit">
-          <Pencil size={15} />
-        </button>
-        <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
-          <Trash2 size={15} />
-        </button>
+        {!readOnly && (
+          <>
+            <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-blue-600" title="Edit">
+              <Pencil size={15} />
+            </button>
+            <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
       </div>
     ) },
   ];
@@ -381,9 +385,11 @@ export default function GSTInvoices() {
           <button onClick={() => navigate('/gst-settings')} className="btn-secondary flex items-center gap-2">
             <Settings2 size={16} /> Settings
           </button>
-          <button onClick={handleNew} className="btn-primary flex items-center gap-2 shadow-sm">
-            <Plus size={16} /> New Invoice
-          </button>
+          {!readOnly && (
+            <button onClick={handleNew} className="btn-primary flex items-center gap-2 shadow-sm">
+              <Plus size={16} /> New Invoice
+            </button>
+          )}
         </div>
       </div>
 

@@ -28,7 +28,7 @@ const CATEGORY_DEAL_MAP = {
 };
 
 export default function Enrollments() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const isOps = user && (user.role === 'admin' || user.role === 'manager' || user.role === 'ops');
   const canChangePoc = user?.role === 'admin';
@@ -318,17 +318,21 @@ export default function Enrollments() {
         <p className="font-medium text-gray-900">{r.student_name}</p>
         <p className="text-xs text-gray-400">{r.student_phone || r.student_email || ''}</p>
         <div className="flex items-center gap-1.5 mt-2">
-          <button onClick={(ev) => { ev.stopPropagation(); openEdit(r); }}
-            className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
-            title="Edit enrollment">
-            <Pencil size={14} />
-          </button>
-          {Number(r.pending_amount) > 0 && (
-            <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
-              className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-              title="Record payment for pending">
-              <Banknote size={14} />
-            </button>
+          {!readOnly && (
+            <>
+              <button onClick={(ev) => { ev.stopPropagation(); openEdit(r); }}
+                className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+                title="Edit enrollment">
+                <Pencil size={14} />
+              </button>
+              {Number(r.pending_amount) > 0 && (
+                <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
+                  className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                  title="Record payment for pending">
+                  <Banknote size={14} />
+                </button>
+              )}
+            </>
           )}
           {isOps && (
             <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}
@@ -543,9 +547,11 @@ export default function Enrollments() {
           <button onClick={exportCSV} className="btn-ghost flex items-center gap-2 text-sm">
             <Download size={15} /> Export
           </button>
-          <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2 shadow-sm">
-            <Plus size={16} /> Add Enrollment
-          </button>
+          {!readOnly && (
+            <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2 shadow-sm">
+              <Plus size={16} /> Add Enrollment
+            </button>
+          )}
         </div>
       </div>
 
@@ -580,7 +586,7 @@ export default function Enrollments() {
               </div>
               <h3 className="text-sm font-medium text-gray-500 mb-1">{search ? 'No enrollments match your search' : 'No enrollments yet'}</h3>
               <p className="text-xs text-gray-400 mb-4">{search ? 'Try a different name, phone or module' : 'Create your first enrollment to get started'}</p>
-              {!search && <button onClick={() => setShowAdd(true)} className="btn-primary text-sm">Add Enrollment</button>}
+              {!readOnly && !search && <button onClick={() => setShowAdd(true)} className="btn-primary text-sm">Add Enrollment</button>}
             </div>
           ) : (
             <>
@@ -641,15 +647,19 @@ export default function Enrollments() {
 
                     {/* Row 5: Actions */}
                     <div className="flex items-center gap-2 pt-1">
-                      <button onClick={(ev) => { ev.stopPropagation(); openEdit(r); }}
-                        className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Edit">
-                        <Pencil size={14} />
-                      </button>
-                      {Number(r.pending_amount) > 0 && (
-                        <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
-                          className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Record payment">
-                          <Banknote size={14} />
-                        </button>
+                      {!readOnly && (
+                        <>
+                          <button onClick={(ev) => { ev.stopPropagation(); openEdit(r); }}
+                            className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Edit">
+                            <Pencil size={14} />
+                          </button>
+                          {Number(r.pending_amount) > 0 && (
+                            <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
+                              className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Record payment">
+                              <Banknote size={14} />
+                            </button>
+                          )}
+                        </>
                       )}
                       {isOps && (
                         <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}

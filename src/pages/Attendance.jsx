@@ -81,7 +81,7 @@ function shiftDay(d, delta) {
 }
 
 export default function Attendance() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const isGridAllowed = user?.id === 4 || user?.id === 13;
   const today = istDate();
@@ -394,10 +394,12 @@ export default function Attendance() {
                           {r.status === 'on_leave' ? <Plane size={10} /> : isAbsent ? <UserX size={10} /> : null}
                           {meta.label}
                         </span>
-                        <button onClick={() => openEdit(r)} title="Edit attendance"
-                          className="p-1.5 text-gray-300 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors shrink-0">
-                          <Pencil size={13} />
-                        </button>
+                        {!readOnly && (
+                          <button onClick={() => openEdit(r)} title="Edit attendance"
+                            className="p-1.5 text-gray-300 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors shrink-0">
+                            <Pencil size={13} />
+                          </button>
+                        )}
                       </div>
                       {r.punch_in ? (
                         <div className="mt-3 grid grid-cols-3 gap-2 text-center">

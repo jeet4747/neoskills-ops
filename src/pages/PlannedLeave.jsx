@@ -101,7 +101,7 @@ function emptyForm(userId, date) {
 }
 
 export default function PlannedLeave() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const isManager = MANAGER_ROLES.includes(user?.role);
   const today = istDate();
@@ -261,9 +261,11 @@ export default function PlannedLeave() {
           <h1 className="text-2xl font-bold text-gray-900">Planned Leave</h1>
           <p className="text-sm text-gray-400 mt-0.5">Plan time off and keep attendance in sync</p>
         </div>
-        <button onClick={() => openCreate(today)} className="btn-primary flex items-center justify-center gap-2 text-sm">
-          <Plus size={17} /> Plan leave
-        </button>
+        {!readOnly && (
+          <button onClick={() => openCreate(today)} className="btn-primary flex items-center justify-center gap-2 text-sm">
+            <Plus size={17} /> Plan leave
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -405,16 +407,18 @@ export default function PlannedLeave() {
               </div>
               <p className="text-sm font-medium text-gray-700">No planned leave this month</p>
               <p className="text-xs text-gray-400 mt-1">Click a date on the calendar or use “Plan leave”.</p>
-              <button onClick={() => openCreate(today)} className="btn-secondary mt-4 inline-flex items-center gap-2 text-sm">
-                <Plus size={16} /> Plan leave
-              </button>
+              {!readOnly && (
+                <button onClick={() => openCreate(today)} className="btn-secondary mt-4 inline-flex items-center gap-2 text-sm">
+                  <Plus size={16} /> Plan leave
+                </button>
+              )}
             </div>
           </CardBody>
         ) : (
           <div className="divide-y divide-gray-50">
             {leaves.map((leave) => {
               const meta = LEAVE_TYPES[leave.leave_type] || LEAVE_TYPES.planned;
-              const canEdit = isManager || leave.user_id === user?.id;
+              const canEdit = !readOnly && (isManager || leave.user_id === user?.id);
               return (
                 <div key={leave.id} className="flex flex-col sm:flex-row sm:items-center gap-2 px-5 py-3.5">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -525,9 +529,11 @@ export default function PlannedLeave() {
         )}
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-gray-100 pt-4">
           <button onClick={closeDay} className="btn-secondary text-sm">Close</button>
-          <button onClick={planFromDay} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">
-            <Plus size={16} /> Plan a leave for this day
-          </button>
+          {!readOnly && (
+            <button onClick={planFromDay} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">
+              <Plus size={16} /> Plan a leave for this day
+            </button>
+          )}
         </div>
       </Modal>
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FileText, Download, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Table from '../components/ui/Table';
 import { CATEGORIES } from '../config/constants';
@@ -15,6 +16,7 @@ const EMPTY_FILTERS = { category: '', status: '', from: '', to: '', sales_user_i
 export default function Reports() {
   const toast = useToast();
   const navigate = useNavigate();
+  const { readOnly } = useAuth();
   const [activeTab, setActiveTab] = useState('category');
   const [salesperson, setSalesperson] = useState([]);
   const [bankWise, setBankWise] = useState([]);

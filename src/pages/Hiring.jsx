@@ -38,7 +38,7 @@ function fmtDate(t) {
 }
 
 export default function Hiring() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const isHr = user?.role === 'hr';
   const [data, setData] = useState(null);
@@ -213,17 +213,17 @@ export default function Hiring() {
                   </button>
                 ))}
               </div>
-              {tab === 'companies' && (
+              {!readOnly && tab === 'companies' && (
                 <button onClick={() => setShowAddCompany(true)} className="btn-primary flex items-center gap-1.5 text-xs px-3 py-2">
                   <Plus size={14} /> Company
                 </button>
               )}
-              {tab === 'openings' && companies.length > 0 && (
+              {!readOnly && tab === 'openings' && companies.length > 0 && (
                 <button onClick={() => setShowAddOpening(true)} className="btn-primary flex items-center gap-1.5 text-xs px-3 py-2">
                   <Plus size={14} /> Opening
                 </button>
               )}
-              {tab === 'candidates' && openings.filter((o) => o.status !== 'closed').length > 0 && (
+              {!readOnly && tab === 'candidates' && openings.filter((o) => o.status !== 'closed').length > 0 && (
                 <button onClick={() => setShowAddCandidate(true)} className="btn-primary flex items-center gap-1.5 text-xs px-3 py-2">
                   <Plus size={14} /> Candidate
                 </button>
@@ -323,11 +323,11 @@ export default function Hiring() {
                         </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <select className="text-xs rounded-lg border border-gray-200 py-1.5 px-2"
+                        <select className="text-xs rounded-lg border border-gray-200 py-1.5 px-2" disabled={readOnly}
                           value={c.status} onChange={(e) => updateCandidate(c, { status: e.target.value })}>
                           {stages.map((s) => <option key={s} value={s}>{CANDIDATE_STATUS[s].label}</option>)}
                         </select>
-                        {c.status !== 'forwarded' && c.status !== 'hired' && c.status !== 'rejected' && (
+                        {!readOnly && c.status !== 'forwarded' && c.status !== 'hired' && c.status !== 'rejected' && (
                           <button onClick={() => forwardCandidate(c)}
                             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors">
                             <Send size={12} /> Forward
@@ -339,9 +339,11 @@ export default function Hiring() {
                             <ExternalLink size={12} /> Resume
                           </a>
                         )}
-                        <button onClick={() => removeCandidate(c)} className="p-1.5 text-gray-300 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors" aria-label="Delete candidate">
-                          <Trash2 size={14} />
-                        </button>
+                        {!readOnly && (
+                          <button onClick={() => removeCandidate(c)} className="p-1.5 text-gray-300 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors" aria-label="Delete candidate">
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

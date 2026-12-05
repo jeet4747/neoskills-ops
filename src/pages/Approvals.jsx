@@ -10,7 +10,7 @@ import { getReceiptUrls } from '../utils/receipts';
 import { PAYMENT_MODES } from '../config/constants';
 
 export default function Approvals() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -389,17 +389,21 @@ export default function Approvals() {
                 disabled={receiptLoading}>
                 <FileDown size={16} /> {receiptLoading ? 'Generating…' : 'Download Receipt (PDF)'}
               </button>
-              <button onClick={() => handleApprove(selected)}
-                className="btn-success flex-1 flex items-center justify-center gap-2"
-                disabled={actionLoading}>
-                {actionLoading ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}
-                Received
-              </button>
-              <button onClick={() => setShowReject(true)}
-                className="btn-danger flex-1 flex items-center justify-center gap-2"
-                disabled={actionLoading}>
-                <XCircle size={16} /> Not Received
-              </button>
+              {!readOnly && (
+                <>
+                  <button onClick={() => handleApprove(selected)}
+                    className="btn-success flex-1 flex items-center justify-center gap-2"
+                    disabled={actionLoading}>
+                    {actionLoading ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle size={16} />}
+                    Received
+                  </button>
+                  <button onClick={() => setShowReject(true)}
+                    className="btn-danger flex-1 flex items-center justify-center gap-2"
+                    disabled={actionLoading}>
+                    <XCircle size={16} /> Not Received
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}

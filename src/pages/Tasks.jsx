@@ -32,9 +32,9 @@ const ACTIVITY_ICONS = {
 };
 
 export default function Tasks() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
-  const canManage = user?.role === 'admin' || user?.role === 'manager';
+  const canManage = !readOnly && (user?.role === 'admin' || user?.role === 'manager');
 
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -96,6 +96,7 @@ export default function Tasks() {
   }
 
   function openCreate(status = 'todo') {
+    if (readOnly) return;
     setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status });
     setShowCreate(true);
   }
@@ -186,6 +187,7 @@ export default function Tasks() {
   }
 
   function handleDragStart(e, task) {
+    if (readOnly) { e.preventDefault(); return; }
     setDraggedTask(task);
     e.dataTransfer.effectAllowed = 'move';
   }
@@ -228,9 +230,11 @@ export default function Tasks() {
               My Tasks
             </button>
           </div>
-          <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
-            <Plus size={16} /> New Task
-          </button>
+          {!readOnly && (
+            <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
+              <Plus size={16} /> New Task
+            </button>
+          )}
         </div>
       </div>
 
@@ -275,9 +279,11 @@ export default function Tasks() {
                   <div className={`w-2 h-2 rounded-full ${col.dot}`} />
                   <h3 className="text-sm font-semibold text-gray-700">{col.label}</h3>
                   <span className="text-xs font-medium text-gray-500 bg-white/60 px-1.5 py-0.5 rounded-md">{colTasks.length}</span>
-                  <button onClick={() => openCreate(col.key)} className="ml-auto p-1 text-gray-400 hover:text-primary-600 hover:bg-white/60 rounded-md transition-colors" title={`Add to ${col.label}`}>
-                    <Plus size={14} />
-                  </button>
+                  {!readOnly && (
+                    <button onClick={() => openCreate(col.key)} className="ml-auto p-1 text-gray-400 hover:text-primary-600 hover:bg-white/60 rounded-md transition-colors" title={`Add to ${col.label}`}>
+                      <Plus size={14} />
+                    </button>
+                  )}
                 </div>
                 <div
                   className={`min-h-[200px] rounded-b-xl p-2 space-y-2 transition-colors ${draggedTask ? 'border-2 border-dashed border-gray-300 hover:border-primary-400 hover:bg-primary-50/30' : ''}`}
@@ -287,18 +293,20 @@ export default function Tasks() {
                   {colTasks.map((task) => (
                     <div
                       key={task.id}
-                      draggable
+                      draggable={!readOnly}
                       onDragStart={(e) => handleDragStart(e, task)}
                       onClick={() => openDetail(task)}
                       className={`bg-white rounded-xl border border-gray-100 p-3 cursor-grab active:cursor-grabbing hover:shadow-md hover:border-gray-200 transition-all group ${draggedTask?.id === task.id ? 'opacity-50 shadow-lg' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-2 mb-1">
                         <h4 className="text-sm font-medium text-gray-900 flex-1 min-w-0">{task.title}</h4>
-                        <button onClick={(ev) => { ev.stopPropagation(); handleDelete(task); }}
-                          className="p-1 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0"
-                          title="Delete task">
-                          <Trash2 size={13} />
-                        </button>
+                        {!readOnly && (
+                          <button onClick={(ev) => { ev.stopPropagation(); handleDelete(task); }}
+                            className="p-1 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0"
+                            title="Delete task">
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                       {task.description && (
                         <p className="text-xs text-gray-500 mb-2 line-clamp-2">{task.description}</p>
@@ -494,8 +502,8 @@ export default function Tasks() {
                 {allLabels.map((l) => {
                   const active = detailLabels.some((dl) => dl.id === l.id);
                   return (
-                    <button key={l.id} onClick={() => handleToggleLabel(l)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all border ${
+                    <button key={l.id} onClick={() => !readOnly && handleToggleLabel(l)} disabled={readOnly}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all border ${readOnly ? 'cursor-default' : ''} ${
                         active ? 'text-white border-transparent shadow-sm' : 'text-gray-500 border-gray-200 hover:border-gray-300 bg-white'
                       }`}
                       style={active ? { backgroundColor: l.color } : {}}>
@@ -544,15 +552,17 @@ export default function Tasks() {
                     ))}
                     <div ref={commentsEnd} />
                   </div>
-                  <div className="flex gap-2">
-                    <input className="input-field flex-1 py-2 text-sm" placeholder="Write a comment..."
-                      value={commentText} onChange={(e) => setCommentText(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendComment(); } }} />
-                    <button onClick={handleSendComment} disabled={sendingComment || !commentText.trim()}
-                      className="p-2 rounded-xl bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors shrink-0">
-                      <Send size={16} />
-                    </button>
-                  </div>
+                  {!readOnly && (
+                    <div className="flex gap-2">
+                      <input className="input-field flex-1 py-2 text-sm" placeholder="Write a comment..."
+                        value={commentText} onChange={(e) => setCommentText(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendComment(); } }} />
+                      <button onClick={handleSendComment} disabled={sendingComment || !commentText.trim()}
+                        className="p-2 rounded-xl bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors shrink-0">
+                        <Send size={16} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

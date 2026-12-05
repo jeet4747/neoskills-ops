@@ -119,7 +119,14 @@ function auth(roles = []) {
       user.role = fresh.rows[0].role;
       user.can_sell = !!fresh.rows[0].can_sell;
       user.can_create_batches = !!fresh.rows[0].can_create_batches;
-      if (roles.length && !roles.includes(user.role))
+
+      // Tech Support sees every screen, but can only read. The few personal
+      // actions (attendance, daily work mode, password, notifications) stay on.
+      const safeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+      const isTechSupport = user.role === 'tech_support';
+      if (isTechSupport && !safeMethod && !techSupportWriteAllowed(req))
+        return res.status(403).json({ error: 'Read-only access. This action is not allowed.' });
+      if (roles.length && !roles.includes(user.role) && !(isTechSupport && safeMethod))
         return res.status(403).json({ error: 'Forbidden' });
       req.user = user;
       next();
@@ -127,6 +134,17 @@ function auth(roles = []) {
       return res.status(401).json({ error: 'Invalid token' });
     }
   };
+}
+
+// Personal actions a read-only Tech Support user may still perform.
+function techSupportWriteAllowed(req) {
+  const p = req.path;
+  if (req.method === 'PUT' && p === '/api/auth/change-password') return true;
+  if (req.method === 'POST' && p === '/api/work-mode') return true;
+  if (req.method === 'POST' && p === '/api/notifications/read') return true;
+  if ((req.method === 'POST' || req.method === 'DELETE') && p === '/api/push/subscribe') return true;
+  if (req.method === 'POST' && ['/api/attendance/punch-in', '/api/attendance/punch-out', '/api/attendance/action'].includes(p)) return true;
+  return false;
 }
 
 function ensureDb(req, res, next) {
@@ -1111,9 +1129,6 @@ app.get('/api/tasks', auth(), async (req, res) => {
     `;
     const params = [];
     if (role === 'sales') {
-      sql += ' WHERE (t.assignee_id = $1 OR t.created_by = $1)';
-      params.push(req.user.id);
-    } else if (role === 'ops' || role === 'tech_support') {
       sql += ' WHERE (t.assignee_id = $1 OR t.created_by = $1)';
       params.push(req.user.id);
     }
@@ -2947,7 +2962,8 @@ const PLANNED_LEAVE_SELECT = `
   LEFT JOIN users cb ON cb.id = pl.created_by`;
 
 function hiringOnly(req, res, next) {
-  if (!HIRING_IDS.includes(req.user.id))
+  const readOnlyViewer = req.method === 'GET' && req.user.role === 'tech_support';
+  if (!HIRING_IDS.includes(req.user.id) && !readOnlyViewer)
     return res.status(403).json({ error: 'Not authorized' });
   next();
 }
@@ -3394,7 +3410,7 @@ app.get('/api/dashboard/hr-overview', auth(), async (req, res) => {
 
 app.get('/api/hiring/overview', auth(), async (req, res) => {
   try {
-    if (!HIRING_IDS.includes(req.user.id))
+    if (!HIRING_IDS.includes(req.user.id) && req.user.role !== 'tech_support')
       return res.status(403).json({ error: 'Not authorized' });
     const [compan, open, cand] = await Promise.all([
       query(`SELECT c.*, (SELECT COUNT(*) FROM job_openings o WHERE o.company_id = c.id) as openings FROM hiring_companies c WHERE c.is_active = true ORDER BY c.name`),
