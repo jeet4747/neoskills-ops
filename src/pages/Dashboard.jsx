@@ -344,13 +344,17 @@ export default function Dashboard() {
                     </div>
                   )}
                   {teamTotalTarget > 0 && (
-                    <p className="text-[11px] text-primary-700/80 mt-2">
+                    <div className={`mt-3 rounded-lg px-3 py-2.5 text-base font-bold leading-snug ${
+                      remainingTarget === 0
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-primary-600 text-white shadow-sm'
+                    }`}>
                       {remainingTarget === 0
-                        ? 'Team target achieved.'
+                        ? '🎉 Team target achieved.'
                         : daysLeft > 0
                           ? `To hit ${teamTotalTarget}, get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`
-                          : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. This month has ended.`}
-                    </p>
+                          : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
+                    </div>
                   )}
                 </div>
               </div>
