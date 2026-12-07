@@ -361,6 +361,9 @@ export default function Dashboard() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
                 {rows.map((r) => {
                   const pct = r.hasTarget && r.target ? Math.min(100, Math.round((r.achieved / r.target) * 100)) : 0;
+                  const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
+                  const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
+                  const pace = targetDays > 0 ? ((Number(r.target) || 0) / targetDays) : 0;
                   return (
                     <div key={r.id} className="bg-gray-50 rounded-xl p-4 border border-gray-100">
                       <div className="flex items-center gap-2 mb-3">
@@ -382,6 +385,20 @@ export default function Dashboard() {
                             <div className="h-2 rounded-full transition-all duration-500"
                               style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? '#10B981' : '#003B7A' }} />
                           </div>
+                          <div className={`mt-2.5 rounded-lg px-2.5 py-2 text-xs font-bold leading-snug ${
+                            remaining === 0
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-primary-600 text-white shadow-sm'
+                          }`}>
+                            {remaining === 0
+                              ? '🎉 Target achieved'
+                              : daysLeft > 0
+                                ? `Need ${perDay}/day for ${daysLeft} day${daysLeft === 1 ? '' : 's'} · ${remaining} pending`
+                                : `${remaining} pending · target period ended`}
+                          </div>
+                          <p className="text-[10px] text-gray-400 mt-1.5">
+                            Base pace {pace.toFixed(1)}/day · ends 25 {MONTH_LABELS[tm - 1]}
+                          </p>
                         </>
                       ) : (
                         <p className="text-xs text-gray-400">No target set this month</p>
