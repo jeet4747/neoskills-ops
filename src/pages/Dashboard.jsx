@@ -13,6 +13,8 @@ import { istMonth, istDate } from '../utils/ist';
 
 const COLORS = ['#003B7A', '#FFC300', '#10B981', '#F59E0B', '#6366F1', '#EC4899', '#84CC16'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Monthly targets close on the 25th, not the calendar month end.
+const TARGET_END_DAY = 25;
 
 function timeAgo(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -276,22 +278,25 @@ export default function Dashboard() {
         const teamTotalAchieved = rows.reduce((s, r) => s + (Number(r.achieved) || 0), 0);
         const teamPct = teamTotalTarget ? Math.min(100, Math.round((teamTotalAchieved / teamTotalTarget) * 100)) : 0;
         const todayStr = istDate();
-        const [ty, tm] = selectedMonth.split('-').map(Number);
-        const daysInMonth = new Date(ty, tm, 0).getDate();
+        const tm = Number(selectedMonth.split('-')[1]);
+        const targetDays = TARGET_END_DAY;
         const monthStart = `${selectedMonth}-01`;
-        const monthEnd = `${selectedMonth}-${String(daysInMonth).padStart(2, '0')}`;
-        let daysLeft = daysInMonth;
-        if (todayStr < monthStart) daysLeft = daysInMonth;
+        const monthEnd = `${selectedMonth}-${String(targetDays).padStart(2, '0')}`;
+        let daysLeft = targetDays;
+        if (todayStr < monthStart) daysLeft = targetDays;
         else if (todayStr > monthEnd) daysLeft = 0;
-        else daysLeft = daysInMonth - Number(todayStr.slice(8, 10)) + 1; // includes today
+        else daysLeft = targetDays - Number(todayStr.slice(8, 10)) + 1; // includes today
         const remainingTarget = Math.max(0, teamTotalTarget - teamTotalAchieved);
         const perDayNeeded = daysLeft > 0 ? Math.ceil(remainingTarget / daysLeft) : null;
-        const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / daysInMonth) : 0;
+        const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / targetDays) : 0;
         return (
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between gap-4">
-                <h3 className="font-semibold text-gray-900">Team Targets — {currentMonthLabel}</h3>
+                <div>
+                  <h3 className="font-semibold text-gray-900">Team Targets — {currentMonthLabel}</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">Target period ends 25 {MONTH_LABELS[tm - 1]}</p>
+                </div>
                 <div className="text-right">
                   <p className="text-xs text-gray-400 uppercase tracking-wider">Team Total</p>
                   <p className="text-sm font-bold text-gray-900">
