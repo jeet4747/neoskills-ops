@@ -83,7 +83,7 @@ function shiftDay(d, delta) {
 export default function Attendance() {
   const { user, readOnly } = useAuth();
   const toast = useToast();
-  const isGridAllowed = user?.id === 4 || user?.id === 13;
+  const isGridAllowed = user?.role === 'admin' || user?.id === 4 || user?.id === 13;
   const today = istDate();
   const [punch, setPunch] = useState(null);
   const [date, setDate] = useState(today);
@@ -96,6 +96,7 @@ export default function Attendance() {
   const [exporting, setExporting] = useState(false);
   const [modeModal, setModeModal] = useState(false);
   const [savingMode, setSavingMode] = useState(false);
+  const [modeFilter, setModeFilter] = useState('all');
 
   async function chooseWorkMode(mode) {
     setSavingMode(true);
@@ -179,15 +180,24 @@ export default function Attendance() {
   const ownBreak = liveBreak(punch);
 
   const summary = useMemo(() => {
-    let present = 0, leave = 0, absent = 0;
+    let present = 0, leave = 0, absent = 0, office = 0, wfh = 0, modeUnset = 0;
     for (const r of rows) {
       if (r.status === 'on_leave') leave += 1;
       else if (r.status === 'holiday') continue;
       else if (r.punch_in) present += 1;
       else absent += 1;
+      if (r.work_mode === 'office') office += 1;
+      else if (r.work_mode === 'wfh') wfh += 1;
+      else modeUnset += 1;
     }
-    return { present, leave, absent, total: rows.length };
+    return { present, leave, absent, total: rows.length, office, wfh, modeUnset };
   }, [rows]);
+
+  const visibleRows = useMemo(() => {
+    if (modeFilter === 'all') return rows;
+    if (modeFilter === 'unset') return rows.filter((r) => !r.work_mode);
+    return rows.filter((r) => r.work_mode === modeFilter);
+  }, [rows, modeFilter]);
 
   return (
     <div className="space-y-6">
@@ -338,10 +348,30 @@ export default function Attendance() {
             </div>
           </CardHeader>
           <CardBody className="p-5">
-            <div className="mb-4">
+            <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-sm font-semibold text-gray-900">{dateLabel(date)}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { key: 'all', label: 'All', count: summary.total },
+                  { key: 'office', label: 'Office', count: summary.office },
+                  { key: 'wfh', label: 'WFH', count: summary.wfh },
+                  { key: 'unset', label: 'Not Set', count: summary.modeUnset },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    onClick={() => setModeFilter(f.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      modeFilter === f.key
+                        ? 'bg-primary-600 text-white border-primary-600'
+                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    {f.label} ({f.count})
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 mb-5">
               <div className="bg-emerald-50 rounded-xl p-4 border border-emerald-100">
                 <p className="text-[11px] text-emerald-500">Present</p>
                 <p className="text-xl font-bold text-emerald-700">{summary.present}</p>
@@ -358,13 +388,27 @@ export default function Attendance() {
                 <p className="text-[11px] text-blue-500">Total Staff</p>
                 <p className="text-xl font-bold text-blue-700">{summary.total}</p>
               </div>
+              <div className="bg-sky-50 rounded-xl p-4 border border-sky-100">
+                <p className="text-[11px] text-sky-500 flex items-center gap-1"><Building2 size={11} /> Office</p>
+                <p className="text-xl font-bold text-sky-700">{summary.office}</p>
+              </div>
+              <div className="bg-teal-50 rounded-xl p-4 border border-teal-100">
+                <p className="text-[11px] text-teal-600 flex items-center gap-1"><Home size={11} /> WFH</p>
+                <p className="text-xl font-bold text-teal-700">{summary.wfh}</p>
+              </div>
+              <div className="bg-orange-50 rounded-xl p-4 border border-orange-100">
+                <p className="text-[11px] text-orange-500 flex items-center gap-1"><MapPin size={11} /> Not Set</p>
+                <p className="text-xl font-bold text-orange-700">{summary.modeUnset}</p>
+              </div>
             </div>
 
             {loading ? (
               <p className="text-sm text-gray-400 text-center py-8">Loading...</p>
+            ) : visibleRows.length === 0 ? (
+              <p className="text-sm text-gray-400 text-center py-8">No staff match this filter.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {rows.map((r) => {
+                {visibleRows.map((r) => {
                   const isHoliday = r.status === 'holiday';
                   const isAbsent = !r.punch_in && r.status !== 'on_leave' && !isHoliday;
                   const gridStatus = r.late_login ? 'late_login' : r.status;

@@ -2980,6 +2980,7 @@ app.delete('/api/targets/:id', auth(['admin', 'manager']), async (req, res) => {
 const ATTENDANCE_EXCLUDED_IDS = [13];
 const ATTENDANCE_REPORT_IDS = [4, 13, 19, 12];
 const ATTENDANCE_MONTHLY_IDS = [4, 13];
+const canViewAttendanceGrid = (user) => user?.role === 'admin' || ATTENDANCE_MONTHLY_IDS.includes(user?.id);
 const ATTENDANCE_EOD_HOUR = 23;
 const ATTENDANCE_EOD_MINUTE = 59;
 const HIRING_IDS = [19];
@@ -3228,7 +3229,7 @@ app.post('/api/attendance/action', auth(), async (req, res) => {
 
 app.put('/api/attendance/update', auth(), async (req, res) => {
   try {
-    if (!ATTENDANCE_MONTHLY_IDS.includes(req.user.id))
+    if (!canViewAttendanceGrid(req.user))
       return res.status(403).json({ error: 'Not authorized' });
     const { user_id, date, punch_in, punch_out, status, late_login } = req.body || {};
     if (!user_id || !/^\d{4}-\d{2}-\d{2}$/.test(date || ''))
@@ -3257,7 +3258,7 @@ app.put('/api/attendance/update', auth(), async (req, res) => {
 
 app.get('/api/attendance/monthly', auth(), async (req, res) => {
   try {
-    if (!ATTENDANCE_MONTHLY_IDS.includes(req.user.id))
+    if (!canViewAttendanceGrid(req.user))
       return res.status(403).json({ error: 'Not authorized' });
     const { month } = req.query;
     const m = month || new Date().toISOString().slice(0, 7);
@@ -3278,7 +3279,7 @@ app.get('/api/attendance/monthly', auth(), async (req, res) => {
 
 app.get('/api/attendance/export', auth(), async (req, res) => {
   try {
-    if (!ATTENDANCE_MONTHLY_IDS.includes(req.user.id))
+    if (!canViewAttendanceGrid(req.user))
       return res.status(403).json({ error: 'Not authorized' });
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.month || '')
       ? req.query.month
@@ -3311,7 +3312,7 @@ app.get('/api/attendance/export', auth(), async (req, res) => {
 app.get('/api/attendance/daily', auth(), async (req, res) => {
   try {
     const today = new Date().toISOString().slice(0, 10);
-    const isFull = ATTENDANCE_MONTHLY_IDS.includes(req.user.id);
+    const isFull = canViewAttendanceGrid(req.user);
     const d = req.query.date || today;
     if (!isFull && d !== today) return res.status(403).json({ error: 'Not authorized' });
     await settleEodLeaves(d);
