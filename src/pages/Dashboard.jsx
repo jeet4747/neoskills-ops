@@ -9,7 +9,7 @@ import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import Badge from '../components/ui/Badge';
 import PunchButton from '../components/Attendance/PunchButton';
-import { istMonth } from '../utils/ist';
+import { istMonth, istDate } from '../utils/ist';
 
 const COLORS = ['#003B7A', '#FFC300', '#10B981', '#F59E0B', '#6366F1', '#EC4899', '#84CC16'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -259,7 +259,7 @@ export default function Dashboard() {
         </Card>
       )}
 
-      {(targets.length > 0 || team.length > 0) && (() => {
+            {(targets.length > 0 || team.length > 0) && (() => {
         const targetMap = {};
         targets.forEach((t) => { targetMap[t.user_id] = t; });
         const rows = team.length ? team
@@ -275,6 +275,18 @@ export default function Dashboard() {
         const teamTotalTarget = rows.reduce((s, r) => s + (r.hasTarget ? (Number(r.target) || 0) : 0), 0);
         const teamTotalAchieved = rows.reduce((s, r) => s + (Number(r.achieved) || 0), 0);
         const teamPct = teamTotalTarget ? Math.min(100, Math.round((teamTotalAchieved / teamTotalTarget) * 100)) : 0;
+        const todayStr = istDate();
+        const [ty, tm] = selectedMonth.split('-').map(Number);
+        const daysInMonth = new Date(ty, tm, 0).getDate();
+        const monthStart = `${selectedMonth}-01`;
+        const monthEnd = `${selectedMonth}-${String(daysInMonth).padStart(2, '0')}`;
+        let daysLeft = daysInMonth;
+        if (todayStr < monthStart) daysLeft = daysInMonth;
+        else if (todayStr > monthEnd) daysLeft = 0;
+        else daysLeft = daysInMonth - Number(todayStr.slice(8, 10)) + 1; // includes today
+        const remainingTarget = Math.max(0, teamTotalTarget - teamTotalAchieved);
+        const perDayNeeded = daysLeft > 0 ? Math.ceil(remainingTarget / daysLeft) : null;
+        const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / daysInMonth) : 0;
         return (
           <Card>
             <CardHeader>
@@ -291,7 +303,7 @@ export default function Dashboard() {
             <CardBody className="p-0">
               <div className="px-5 pt-4">
                 <div className="bg-primary-50 rounded-xl p-4 border border-primary-100">
-                  <div className="flex items-end justify-between mb-2">
+                  <div className="flex items-end justify-between mb-2 gap-3">
                     <div>
                       <p className="text-xs font-medium text-primary-700 uppercase tracking-wider">Total Team Target</p>
                       <p className="text-2xl font-bold text-gray-900 mt-0.5">
@@ -304,6 +316,37 @@ export default function Dashboard() {
                     <div className="h-2.5 rounded-full transition-all duration-500"
                       style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#003B7A' }} />
                   </div>
+                  {teamTotalTarget > 0 && (
+                    <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
+                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Pending</p>
+                        <p className="text-sm font-bold text-gray-900">{remainingTarget}</p>
+                      </div>
+                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
+                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Days left</p>
+                        <p className="text-sm font-bold text-gray-900">{daysLeft}</p>
+                      </div>
+                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
+                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Need / day</p>
+                        <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-primary-700'}`}>
+                          {remainingTarget === 0 ? 'Done' : perDayNeeded}
+                        </p>
+                      </div>
+                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
+                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Base pace</p>
+                        <p className="text-sm font-bold text-gray-900">{perDayPace.toFixed(1)}<span className="text-[10px] font-normal text-gray-400">/day</span></p>
+                      </div>
+                    </div>
+                  )}
+                  {teamTotalTarget > 0 && (
+                    <p className="text-[11px] text-primary-700/80 mt-2">
+                      {remainingTarget === 0
+                        ? 'Team target achieved.'
+                        : daysLeft > 0
+                          ? `To hit ${teamTotalTarget}, get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`
+                          : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. This month has ended.`}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
