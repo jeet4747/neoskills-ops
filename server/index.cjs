@@ -1195,9 +1195,6 @@ app.put('/api/tasks/:id/status', auth(), async (req, res) => {
     const existing = await query('SELECT * FROM tasks WHERE id = $1', [req.params.id]);
     if (!existing.rows.length) return res.status(404).json({ error: 'Task not found' });
     const task = existing.rows[0];
-    const isManager = req.user.role === 'admin' || req.user.role === 'manager';
-    if (!isManager && task.assignee_id !== req.user.id)
-      return res.status(403).json({ error: 'You can only move your own tasks' });
     const result = await query(
       'UPDATE tasks SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
       [status, req.params.id]
@@ -3090,7 +3087,7 @@ function hiringOnly(req, res, next) {
 app.get('/api/attendance/status', auth(), async (req, res) => {
   try {
     const { date } = req.query;
-    const d = date || new Date().toISOString().slice(0, 10);
+    const d = date || istDateStr();
     const result = await query(
       `SELECT a.id, a.punch_in, a.punch_out, a.status, a.break_start, a.break_end,
               a.total_break_minutes, a.connected_calls, a.nominations, a.summary, a.late_login,
@@ -3116,7 +3113,7 @@ app.post('/api/attendance/punch-in', auth(), async (req, res) => {
   try {
     if (ATTENDANCE_EXCLUDED_IDS.includes(req.user.id))
       return res.status(403).json({ error: 'Punch in not available' });
-    const d = new Date().toISOString().slice(0, 10);
+    const d = istDateStr();
     const now = new Date().toISOString();
     const result = await query(
       `INSERT INTO attendance (user_id, date, punch_in)
@@ -3135,7 +3132,7 @@ app.post('/api/attendance/punch-out', auth(), async (req, res) => {
   try {
     if (ATTENDANCE_EXCLUDED_IDS.includes(req.user.id))
       return res.status(403).json({ error: 'Punch out not available' });
-    const d = new Date().toISOString().slice(0, 10);
+    const d = istDateStr();
     const now = new Date().toISOString();
     const { connected_calls, nominations, summary } = req.body || {};
     const result = await query(
@@ -3160,7 +3157,7 @@ app.post('/api/attendance/action', auth(), async (req, res) => {
     if (ATTENDANCE_EXCLUDED_IDS.includes(req.user.id))
       return res.status(403).json({ error: 'Not available' });
     const { action, connected_calls, nominations, summary, late_login, login_time } = req.body || {};
-    const d = new Date().toISOString().slice(0, 10);
+    const d = istDateStr();
     const now = new Date().toISOString();
     const cols = 'id, punch_in, punch_out, status, break_start, break_end, total_break_minutes, connected_calls, nominations, summary, late_login';
     let sql, params;
@@ -3173,7 +3170,7 @@ app.post('/api/attendance/action', auth(), async (req, res) => {
                    break_start = NULL,
                    break_end = NULL,
                    total_break_minutes = COALESCE(attendance.total_break_minutes, 0),
-                   late_login = COALESCE(attendance.late_login, false) OR $4
+                   late_login = $4
               RETURNING ${cols}`;
       let loginTs = now;
       if (login_time) {
