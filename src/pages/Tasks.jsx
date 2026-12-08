@@ -101,6 +101,9 @@ export default function Tasks() {
 
   function openCreate(status = 'todo') {
     if (readOnly) return;
+    // Guard against a click event being passed in by mistake (onClick={openCreate}).
+    // React events are not serializable, so they must never reach the form state.
+    if (typeof status !== 'string' || !COLUMNS.some((c) => c.key === status)) status = 'todo';
     setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status });
     setShowCreate(true);
   }
@@ -321,7 +324,7 @@ export default function Tasks() {
             </button>
           </div>
           {!readOnly && (
-            <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
+            <button onClick={() => openCreate('todo')} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
               <Plus size={16} /> New Task
             </button>
           )}
