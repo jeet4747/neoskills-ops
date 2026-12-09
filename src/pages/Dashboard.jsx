@@ -371,12 +371,12 @@ export default function Dashboard() {
                         <div className="flex items-baseline justify-between gap-2">
                           <p className="text-xs font-medium text-gray-900 truncate">{r.name}</p>
                           {r.hasTarget ? (
-                            <p className="text-[11px] text-gray-400 whitespace-nowrap">
+                            <p className="text-[13px] font-bold text-gray-600 whitespace-nowrap">
                               <span className="font-bold text-gray-900">{r.achieved}</span>/{r.target}
                               <span className={`ml-1.5 font-bold ${pct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{pct}%</span>
                             </p>
                           ) : (
-                            <p className="text-[10px] text-gray-400 whitespace-nowrap">No target</p>
+                            <p className="text-[11px] font-medium text-gray-400 whitespace-nowrap">No target</p>
                           )}
                         </div>
                         {r.hasTarget && (
@@ -385,7 +385,7 @@ export default function Dashboard() {
                               <div className="h-1.5 rounded-full transition-all duration-500"
                                 style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? '#10B981' : '#003B7A' }} />
                             </div>
-                            <span className="text-[10px] text-gray-400 whitespace-nowrap tabular-nums">
+                            <span className="text-xs font-bold text-gray-500 whitespace-nowrap tabular-nums">
                               {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day` : `${remaining} left`}
                             </span>
                           </div>
