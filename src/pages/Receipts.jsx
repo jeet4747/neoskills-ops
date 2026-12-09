@@ -104,6 +104,9 @@ export default function Receipts() {
     if (mode === 'pending') loadPending();
   }, [mode, page, search, load]);
 
+  // Keep the "Pending Receipts" count visible even before the tab is opened.
+  useEffect(() => { loadPending(); }, []);
+
   async function loadPending() {
     try {
       setPendingLoading(true);

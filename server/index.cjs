@@ -2447,6 +2447,12 @@ function normalizeGstDocType(value) {
   return 'invoice';
 }
 
+// Payments received into these accounts are GST payments and need a tax invoice.
+// Matches the dedicated GST accounts plus any account explicitly named as GST
+// (while ignoring the "Non GST" credit-card account).
+const GST_BANK_CONDITION = `(ba.account_number IN ('GST-ACCT', 'CARD-GST')
+  OR (ba.account_name ILIKE '%GST%' AND ba.account_name NOT ILIKE '%non%GST%'))`;
+
 function gstDocPrefix(docType, settings) {
   if (docType === 'proforma') return 'PI';
   if (docType === 'quotation') return 'QT';
@@ -2504,6 +2510,28 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
   const validUntil = type === 'quotation'
     ? (body.valid_until || addDaysISO(date, 15))
     : null;
+
+  // For GST enrollments use the bank account the money actually landed in,
+  // so the invoice shows the correct (GST) account details.
+  let bankName = settings.bank_account_name;
+  let bankNumber = settings.bank_account_number;
+  let bankIfsc = settings.bank_ifsc;
+  if (body.enrollment_id) {
+    const bankRes = await query(
+      `SELECT ba.account_name, ba.account_number, ba.ifsc
+       FROM payments p JOIN bank_accounts ba ON ba.id = p.bank_account_id
+       WHERE p.enrollment_id = $1 AND p.status = 'approved'
+       ORDER BY p.id DESC LIMIT 1`,
+      [body.enrollment_id]
+    );
+    if (bankRes.rows.length) {
+      const ba = bankRes.rows[0];
+      bankName = ba.account_name || bankName;
+      bankNumber = ba.account_number || bankNumber;
+      bankIfsc = ba.ifsc || '';
+    }
+  }
+
   const result = await query(
     `INSERT INTO gst_invoices (
        invoice_number, prefix, sequence, fiscal_year, invoice_date, reference,
@@ -2523,11 +2551,83 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
      JSON.stringify(c.items), body.sac || settings.sac, c.gst_type,
      c.cgstRate, c.cgst, c.sgstRate, c.sgst, c.igstRate, c.igst,
      c.subtotal, c.round_off, c.total, toWords(c.total),
-     settings.gstin, settings.address, settings.bank_account_name, settings.bank_account_number, settings.bank_ifsc,
+     settings.gstin, settings.address, bankName, bankNumber, bankIfsc,
      type, body.tax_mode || 'exclusive', body.tax_rate || settings.tax_rate || 18,
      body.currency || 'INR', body.theme_color || '#1f4e79', body.font_size || 13, body.logo_data || null, body.terms_override || null,
      body.subject || null, body.intro_text || null, body.acceptance_text || null,
      body.enrollment_id || null, createdBy, validUntil, sourceInvoiceId || null]
+  );
+  const saved = result.rows[0];
+
+  // A tax invoice generated from an enrollment should also produce its payment
+  // receipt, so the enrollment stops showing in Pending Receipts.
+  if (type === 'invoice' && saved.enrollment_id) {
+    try {
+      saved.receipt = await ensureEnrollmentReceipt(saved.enrollment_id, createdBy, date);
+    } catch (e) {
+      console.error('Auto receipt creation failed:', e.message);
+    }
+  }
+
+  return saved;
+}
+
+// Creates the payment receipt for an enrollment if it does not have one yet.
+async function ensureEnrollmentReceipt(enrollmentId, createdBy, receiptDate) {
+  if (!enrollmentId) return null;
+  const existing = await query('SELECT id FROM receipts WHERE enrollment_id = $1 LIMIT 1', [enrollmentId]);
+  if (existing.rows.length) return null;
+
+  const enRes = await query(
+    `SELECT e.id, e.course_name, e.total_amount,
+       s.name AS student_name, s.phone AS student_phone, s.email AS student_email, s.city AS student_city,
+       COALESCE((SELECT SUM(p.amount_paid) FROM payments p
+         WHERE p.enrollment_id = e.id AND p.status = 'approved'), 0) AS paid_amount,
+       (SELECT row_to_json(x) FROM (
+          SELECT p.payment_mode, p.transaction_id, p.payment_date,
+                 ba.account_name, ba.account_number, ba.bank_name, ba.ifsc
+          FROM payments p LEFT JOIN bank_accounts ba ON ba.id = p.bank_account_id
+          WHERE p.enrollment_id = e.id AND p.status = 'approved'
+          ORDER BY p.id DESC LIMIT 1
+        ) x) AS last_payment
+     FROM enrollments e JOIN students s ON s.id = e.student_id
+     WHERE e.id = $1`,
+    [enrollmentId]
+  );
+  if (!enRes.rows.length) return null;
+  const en = enRes.rows[0];
+  const paid = Number(en.paid_amount) || 0;
+  if (paid <= 0) return null;
+
+  const prefix = 'NEO';
+  const { number, seq } = await nextReceiptNumber(prefix);
+  const total = Number(en.total_amount) || 0;
+  const lp = en.last_payment || {};
+  const items = JSON.stringify([{
+    description: en.course_name || 'Course Fee',
+    qty: 1,
+    rate: total,
+    amount: total,
+  }]);
+  const result = await query(
+    `INSERT INTO receipts (
+       receipt_number, prefix, sequence, enrollment_id,
+       student_name, student_phone, student_email, student_city, course_name,
+       items, company, tax_rate, discount, subtotal, tax_amount, total_amount,
+       received_amount, balance_amount, payment_mode, transaction_id,
+       bank_account_name, bank_account_number, bank_name, bank_ifsc, notes,
+       receipt_date, created_by
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15,
+       $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27
+     ) RETURNING *`,
+    [number, prefix, seq, en.id,
+     en.student_name, en.student_phone, en.student_email, en.student_city, en.course_name,
+     items, 'neoskills', 0, 0, total, 0, total,
+     paid, Math.max(0, total - paid), lp.payment_mode, lp.transaction_id,
+     lp.account_name, lp.account_number, lp.bank_name, lp.ifsc,
+     'Auto-generated with GST tax invoice',
+     receiptDate || new Date().toISOString().slice(0, 10), createdBy]
   );
   return result.rows[0];
 }
@@ -2595,6 +2695,49 @@ app.get('/api/gst-invoices', auth(['admin', 'manager', 'ops']), async (req, res)
       [...params, parseInt(limit), offset]
     );
     res.json({ invoices: result.rows, total: parseInt(countRes.rows[0].count), page: parseInt(page), limit: parseInt(limit) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Enrollments whose money came into a GST bank account and still need a tax
+// invoice. Drives the "awaiting tax invoice" list on the Tax Invoices tab.
+app.get('/api/gst-invoices/pending-enrollments', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT e.id, e.student_id, e.course_name, e.category, e.total_amount, e.status, e.created_at,
+        s.name AS student_name, s.phone AS student_phone, s.email AS student_email, s.city AS student_city,
+        u.name AS salesperson_name,
+        COALESCE((
+          SELECT SUM(p.amount_paid) FROM payments p
+          WHERE p.enrollment_id = e.id AND p.status = 'approved'
+        ), 0) AS paid_amount,
+        GREATEST(e.total_amount - COALESCE((
+          SELECT SUM(p.amount_paid) FROM payments p
+          WHERE p.enrollment_id = e.id AND p.status = 'approved'
+        ), 0), 0) AS pending_amount,
+        lp.payment_id, lp.payment_date, lp.payment_mode, lp.last_payment_amount,
+        lp.bank_account_name, lp.bank_account_number, lp.bank_name, lp.bank_ifsc,
+        (SELECT i.invoice_number FROM gst_invoices i
+         WHERE i.enrollment_id = e.id AND i.doc_type = 'invoice'
+         ORDER BY i.id DESC LIMIT 1) AS invoice_number
+      FROM enrollments e
+      JOIN students s ON s.id = e.student_id
+      LEFT JOIN users u ON u.id = e.sales_user_id
+      JOIN LATERAL (
+        SELECT p.id AS payment_id, p.payment_date, p.payment_mode, p.amount_paid AS last_payment_amount,
+               ba.account_name AS bank_account_name, ba.account_number AS bank_account_number, ba.bank_name, ba.ifsc AS bank_ifsc
+        FROM payments p JOIN bank_accounts ba ON ba.id = p.bank_account_id
+        WHERE p.enrollment_id = e.id AND p.status = 'approved' AND ${GST_BANK_CONDITION}
+        ORDER BY p.id DESC LIMIT 1
+      ) lp ON true
+      WHERE NOT EXISTS (
+        SELECT 1 FROM gst_invoices i
+        WHERE i.enrollment_id = e.id AND i.doc_type = 'invoice'
+      )
+      ORDER BY lp.payment_date DESC NULLS LAST, e.id DESC
+    `);
+    res.json(result.rows);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -2669,8 +2812,9 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
          subtotal = $25, round_off = $26, total_amount = $27, amount_in_words = $28,
          doc_type = $29, tax_mode = $30, tax_rate = $31, currency = $32,
          theme_color = $33, font_size = $34, logo_data = $35, terms_override = $36,
-         subject = $37, intro_text = $38, acceptance_text = $39, valid_until = $40
-       WHERE id = $41 RETURNING *`,
+         subject = $37, intro_text = $38, acceptance_text = $39, valid_until = $40,
+         enrollment_id = COALESCE($41, enrollment_id)
+       WHERE id = $42 RETURNING *`,
       [invoiceNumber, prefix, sequence, fiscalYear,
        invoiceDate, b.reference, b.student_name, b.company,
        b.location, b.city, b.state, b.state_code, b.customer_gstin,
@@ -2680,7 +2824,7 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
        docType, b.tax_mode || 'exclusive', b.tax_rate || settings.tax_rate || 18,
        b.currency || 'INR', b.theme_color || '#1f4e79', b.font_size || 13, b.logo_data || null, b.terms_override || null,
        b.subject || null, b.intro_text || null, b.acceptance_text || null,
-       validUntil, req.params.id]
+       validUntil, b.enrollment_id || null, req.params.id]
     );
     res.json(result.rows[0]);
   } catch (e) {

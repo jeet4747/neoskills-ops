@@ -237,6 +237,7 @@ export const api = {
       return request(`/gst-invoices${q ? `?${q}` : ''}`);
     },
     get: (id) => request(`/gst-invoices/${id}`),
+    pendingEnrollments: () => request('/gst-invoices/pending-enrollments'),
     create: (data) => request('/gst-invoices', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/gst-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/gst-invoices/${id}`, { method: 'DELETE' }),

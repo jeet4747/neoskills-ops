@@ -103,6 +103,7 @@ function emptyForm() {
     subject: '',
     intro_text: '',
     acceptance_text: '',
+    enrollment_id: null,
   };
 }
 
@@ -160,6 +161,8 @@ export default function GSTInvoices() {
   const [settings, setSettings] = useState({ tax_rate: 18, state_code: '27', prefix: 'NS', sac: '999293', inclusive: true });
   const [doc, setDoc] = useState({ ...DOC_DEFAULTS });
   const [enrollments, setEnrollments] = useState([]);
+  const [pendingEnrolls, setPendingEnrolls] = useState([]);
+  const [pendingLoading, setPendingLoading] = useState(false);
   const [enrollSearch, setEnrollSearch] = useState('');
   const [showEnrollPicker, setShowEnrollPicker] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -181,6 +184,19 @@ export default function GSTInvoices() {
   useEffect(() => {
     if (mode === 'register') load(page, search, typeFilter);
   }, [mode, page, search, typeFilter, load]);
+
+  const loadPendingEnrollments = useCallback(async () => {
+    try {
+      setPendingLoading(true);
+      const list = await api.gstInvoices.pendingEnrollments();
+      setPendingEnrolls(list || []);
+    } catch (e) { /* non-fatal */ }
+    finally { setPendingLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'register') loadPendingEnrollments();
+  }, [mode, typeFilter, loadPendingEnrollments]);
 
   useEffect(() => {
     api.gstSettings.get().then((s) => {
@@ -241,6 +257,14 @@ export default function GSTInvoices() {
   }
 
   function openEnrollPicker() {
+    // For tax invoices only GST-bank enrollments that still need an invoice
+    // are offered; other document types keep the full enrollment list.
+    if (doc.docType === 'invoice') {
+      if (!pendingEnrolls.length) loadPendingEnrollments();
+      setEnrollments(pendingEnrolls);
+      setShowEnrollPicker(true);
+      return;
+    }
     api.enrollments.list({}).then((en) => { setEnrollments(en); setShowEnrollPicker(true); }).catch(() => {});
   }
 
@@ -248,13 +272,45 @@ export default function GSTInvoices() {
     setForm((f) => ({
       ...f,
       id: f.id,
+      enrollment_id: en.id,
       student_name: en.student_name || '',
       city: en.student_city || '',
       items: [{ description: en.course_name || 'Training Service', participants: 1, unit_price: en.total_amount || '' }],
-      state_name: '', state_code: '',
+      state_name: settings.state || '',
+      state_code: settings.state_code || '',
+      bank_account_name: en.bank_account_name || '',
+      bank_account_number: en.bank_account_number || '',
+      bank_ifsc: en.bank_ifsc || '',
     }));
     setShowEnrollPicker(false);
     setEnrollSearch('');
+  }
+
+  function createFromEnrollment(en) {
+    setForm({
+      ...emptyForm(),
+      enrollment_id: en.id,
+      student_name: en.student_name || '',
+      city: en.student_city || '',
+      reference: `Enrollment #${en.id}`,
+      status: Number(en.pending_amount) > 0 ? 'unpaid' : 'paid',
+      items: [{ description: en.course_name || 'Training Service', participants: 1, unit_price: en.total_amount || '' }],
+      state_name: settings.state || '',
+      state_code: settings.state_code || '',
+      bank_account_name: en.bank_account_name || '',
+      bank_account_number: en.bank_account_number || '',
+      bank_ifsc: en.bank_ifsc || '',
+    });
+    setDoc({
+      ...DOC_DEFAULTS,
+      docType: 'invoice',
+      // The enrollment amount is the money actually received, so the invoice
+      // total must match it — GST is already included in that amount.
+      taxMode: 'inclusive',
+      taxRate: Number(settings.tax_rate) || 18,
+      terms: settingsTermsText(settings),
+    });
+    setMode('create');
   }
 
   const filteredEnrollments = enrollments.filter((en) => {
@@ -313,6 +369,7 @@ export default function GSTInvoices() {
       const nextFilter = typeFilter === 'all' ? 'all' : doc.docType;
       setTypeFilter(nextFilter);
       await load(1, '', nextFilter);
+      loadPendingEnrollments();
       setMode('register');
     } catch (e) { toast.error(e.message); }
     finally { setSaving(false); }
@@ -373,6 +430,14 @@ export default function GSTInvoices() {
   }
 
   const c = computeGst(form, settings, doc);
+  // Enrollment invoices carry the bank account the money landed in; use it in
+  // the preview instead of the generic GST-settings bank.
+  const previewSettings = {
+    ...settings,
+    bank_account_name: form.bank_account_name || settings.bank_account_name,
+    bank_account_number: form.bank_account_number || settings.bank_account_number,
+    bank_ifsc: form.bank_account_name ? (form.bank_ifsc || '') : settings.bank_ifsc,
+  };
 
   function handleSaveJson() {
     const payload = {
@@ -751,15 +816,82 @@ export default function GSTInvoices() {
             <Card>
               <CardBody className="p-3">
                 {doc.docType === 'quotation' ? (
-                  <QuotationDocument form={form} settings={settings} totals={c} doc={doc} />
+                  <QuotationDocument form={form} settings={previewSettings} totals={c} doc={doc} />
                 ) : (
-                  <GstInvoiceDocument form={form} settings={settings} totals={c} doc={doc} />
+                  <GstInvoiceDocument form={form} settings={previewSettings} totals={c} doc={doc} />
                 )}
               </CardBody>
             </Card>
           </div>
         </div>
       ) : (
+        <>
+        {(typeFilter === 'invoice' || (typeFilter === 'all' && pendingEnrolls.length > 0)) && (
+          <Card>
+            <CardBody>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <FileCheck2 size={16} className="text-emerald-600" />
+                  <h3 className="font-semibold text-gray-900">GST enrollments awaiting tax invoice</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">{pendingEnrolls.length}</span>
+                </div>
+                <button onClick={loadPendingEnrollments} disabled={pendingLoading} className="btn-secondary text-xs px-3 py-1.5 self-start">Refresh</button>
+              </div>
+              <p className="text-xs text-gray-400 mb-3">Payments received in the GST bank account. Create the invoice here and the matching payment receipt is generated automatically.</p>
+              {pendingLoading && pendingEnrolls.length === 0 ? (
+                <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-10 skeleton" />)}</div>
+              ) : pendingEnrolls.length === 0 ? (
+                <div className="text-center py-8 text-sm text-gray-400">
+                  <FileCheck2 size={26} className="mx-auto mb-2 text-gray-300" />
+                  All GST enrollments have a tax invoice.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm min-w-[820px]">
+                    <thead>
+                      <tr className="border-b border-gray-100">
+                        {['Customer', 'Course', 'Amount', 'GST Bank', 'Payment Date', ''].map((h) => (
+                          <th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pendingEnrolls.map((en) => (
+                        <tr key={en.id} className="border-b border-gray-50 hover:bg-gray-50/60">
+                          <td className="px-3 py-3">
+                            <p className="font-medium text-gray-900">{en.student_name}</p>
+                            {en.student_phone && <p className="text-xs text-gray-400">{en.student_phone}</p>}
+                          </td>
+                          <td className="px-3 py-3 text-gray-700">{en.course_name}</td>
+                          <td className="px-3 py-3">
+                            <p className="font-semibold text-gray-900">₹{Number(en.total_amount).toLocaleString('en-IN')}</p>
+                            {Number(en.pending_amount) > 0 && (
+                              <p className="text-xs text-amber-600">₹{Number(en.pending_amount).toLocaleString('en-IN')} pending</p>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <p className="text-xs font-medium text-gray-700">{en.bank_account_name || '—'}</p>
+                            {en.bank_account_number && <p className="text-[10px] text-gray-400">{en.bank_account_number}</p>}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">
+                            {en.payment_date ? new Date(en.payment_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            {!readOnly && (
+                              <button onClick={() => createFromEnrollment(en)} className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1">
+                                <Plus size={13} /> Create Invoice
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        )}
         <Card>
           <CardBody>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -821,9 +953,10 @@ export default function GSTInvoices() {
             )}
           </CardBody>
         </Card>
+        </>
       )}
 
-      <Modal open={showEnrollPicker} onClose={() => setShowEnrollPicker(false)} title="Select Enrollment" size="lg">
+      <Modal open={showEnrollPicker} onClose={() => setShowEnrollPicker(false)} title={doc.docType === 'invoice' ? 'Select GST Enrollment' : 'Select Enrollment'} size="lg">
         <div className="relative mb-3">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input className="input-field pl-9" placeholder="Search by student, phone or course…" value={enrollSearch}
