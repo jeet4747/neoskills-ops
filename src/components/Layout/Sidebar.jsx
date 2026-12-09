@@ -56,15 +56,15 @@ export default function Sidebar({ open, onClose }) {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 lg:hidden" onClick={onClose} />
       )}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 w-64 gradient-primary transform transition-transform duration-300 lg:translate-x-0 lg:static lg:z-auto overflow-hidden flex flex-col ${
+        className={`fixed top-0 left-0 bottom-0 z-50 w-64 bg-navy transform transition-transform duration-300 lg:translate-x-0 lg:static lg:z-auto overflow-hidden flex flex-col ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex items-center justify-between px-5 py-5 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-accent-500 rounded-xl flex items-center justify-center">
-                <Trophy size={18} className="text-primary-900" />
+              <div className="w-8 h-8 bg-brand rounded-xl flex items-center justify-center">
+                <Trophy size={18} className="text-white" />
               </div>
               <div>
                 <h1 className="text-lg font-bold text-white">NeoOps</h1>
@@ -87,8 +87,8 @@ export default function Sidebar({ open, onClose }) {
               className={({ isActive }) =>
                 `flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
                   isActive
-                    ? 'bg-white/15 text-white shadow-sm'
-                    : 'text-white/60 hover:text-white hover:bg-white/10'
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'text-white/65 hover:text-white hover:bg-white/10'
                 }`
               }
             >
@@ -107,7 +107,7 @@ export default function Sidebar({ open, onClose }) {
 
         <div className="shrink-0 p-4 border-t border-white/10">
           <div className="flex items-center gap-3 mb-3 px-2">
-            <div className="w-9 h-9 bg-accent-500 rounded-xl flex items-center justify-center text-primary-900 text-sm font-bold">
+            <div className="w-9 h-9 bg-brand rounded-xl flex items-center justify-center text-white text-sm font-bold">
               {user?.name?.charAt(0).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">

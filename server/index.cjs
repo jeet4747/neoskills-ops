@@ -2925,9 +2925,15 @@ app.get('/api/dashboard/summary', auth(), async (req, res) => {
       enrollFilter = "AND e.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')";
     }
     const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
+    const prevDate = new Date(month + '-01');
+    prevDate.setMonth(prevDate.getMonth() - 1);
+    const prevMonth = prevDate.toISOString().slice(0, 7);
     params.push(month);
     const collectionFilter = ` AND p.collection_month = $${params.length} `;
     const createdFilter = ` AND to_char(e.created_at, 'YYYY-MM') = $${params.length} `;
+    params.push(prevMonth);
+    const prevCollectionFilter = ` AND p.collection_month = $${params.length} `;
+    const prevCreatedFilter = ` AND to_char(e.created_at, 'YYYY-MM') = $${params.length} `;
 
     const kpi = await query(`
       SELECT
@@ -2943,7 +2949,17 @@ app.get('/api/dashboard/summary', auth(), async (req, res) => {
         (SELECT COUNT(*) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as total_enrollments,
         (SELECT COUNT(*) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as month_total_enrollments,
         (SELECT COALESCE(SUM(e.total_amount), 0) FROM enrollments e WHERE 1=1 ${enrollFilter} ${createdFilter}) as total_business,
-        (SELECT COUNT(*) FROM payments p WHERE p.status = 'pending_approval' ${userFilter} ${collectionFilter}) as pending_approvals
+        (SELECT COUNT(*) FROM payments p WHERE p.status = 'pending_approval' ${userFilter} ${collectionFilter}) as pending_approvals,
+        (SELECT COALESCE(SUM(p.amount_paid), 0) FROM payments p WHERE p.status = 'approved' ${userFilter} ${prevCollectionFilter}) as prev_revenue,
+        (SELECT COALESCE(SUM(
+           GREATEST(e.total_amount - COALESCE((
+             SELECT SUM(p2.amount_paid) FROM payments p2
+             WHERE p2.enrollment_id = e.id AND p2.status = 'approved'
+           ), 0), 0)
+         ), 0)
+         FROM enrollments e WHERE 1=1 ${enrollFilter} ${prevCreatedFilter}) as prev_pending,
+        (SELECT COUNT(*) FROM enrollments e WHERE 1=1 ${enrollFilter} ${prevCreatedFilter}) as prev_total_enrollments,
+        (SELECT COALESCE(SUM(e.total_amount), 0) FROM enrollments e WHERE 1=1 ${enrollFilter} ${prevCreatedFilter}) as prev_business
     `, params);
 
     res.json(kpi.rows[0]);
@@ -2971,7 +2987,9 @@ app.get('/api/dashboard/team', auth(['admin', 'manager', 'ops', 'sales', 'tech_s
            ), 0), 0)
          ), 0)
          FROM enrollments e WHERE e.sales_user_id = u.id ${monthE}) as pending,
-        (SELECT COUNT(*) FROM payments p WHERE p.sales_user_id = u.id AND p.status = 'pending_approval' ${monthP}) as pending_approvals
+        (SELECT COUNT(*) FROM payments p WHERE p.sales_user_id = u.id AND p.status = 'pending_approval' ${monthP}) as pending_approvals,
+        (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
+          WHERE a.user_id = u.id AND to_char(a.date, 'YYYY-MM') = $1) as connected_calls
       FROM users u
       WHERE (u.role = 'sales' OR u.can_sell = true OR u.role = 'admin') AND u.status = 'active'
       ORDER BY deals_closed DESC, revenue DESC
@@ -2992,13 +3010,28 @@ app.get('/api/dashboard/trends', auth(), async (req, res) => {
       params.push(req.user.id);
     }
 
+    // Optional month anchor: return the 12 months ending at that month so the
+    // dashboard's month selector also drives the trend chart.
+    let rangeFilter = '';
+    if (/^\d{4}-\d{2}$/.test(req.query.month || '')) {
+      const end = req.query.month;
+      const d = new Date(end + '-01');
+      d.setMonth(d.getMonth() - 11);
+      const start = d.toISOString().slice(0, 7);
+      params.push(start);
+      const startP = `$${params.length}`;
+      params.push(end);
+      const endP = `$${params.length}`;
+      rangeFilter = `AND p.collection_month BETWEEN ${startP} AND ${endP}`;
+    }
+
     const result = await query(`
       SELECT
         collection_month as month,
         COALESCE(SUM(p.amount_paid) FILTER (WHERE p.status = 'approved'), 0) as revenue,
         COUNT(DISTINCT p.enrollment_id) FILTER (WHERE p.status = 'approved') as deals
       FROM payments p
-      WHERE 1=1 ${userFilter}
+      WHERE 1=1 ${userFilter} ${rangeFilter}
       GROUP BY collection_month
       ORDER BY collection_month DESC
       LIMIT 12
@@ -3011,13 +3044,25 @@ app.get('/api/dashboard/trends', auth(), async (req, res) => {
 
 app.get('/api/dashboard/source-analytics', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
+    const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
+    const params = [];
+    let dateFilter = '';
+    if (month) {
+      params.push(month);
+      dateFilter = `AND to_char(e.created_at, 'YYYY-MM') = $1`;
+    }
+    const roleFilter = req.user.role === 'ops'
+      ? "AND e.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')"
+      : '';
     const result = await query(`
-      SELECT e.source, COUNT(*) as count, COUNT(DISTINCT e.id) as enrollments
+      SELECT COALESCE(NULLIF(TRIM(e.source), ''), 'Not recorded') as source,
+             COUNT(*) as count, COUNT(DISTINCT e.id) as enrollments,
+             COALESCE(SUM(e.total_amount), 0) as amount
       FROM enrollments e
-      WHERE e.source IS NOT NULL
-      GROUP BY e.source
-      ORDER BY count DESC
-    `);
+      WHERE 1=1 ${dateFilter} ${roleFilter}
+      GROUP BY 1
+      ORDER BY amount DESC, count DESC
+    `, params);
     res.json(result.rows);
   } catch (e) {
     res.status(500).json({ error: e.message });

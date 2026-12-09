@@ -53,8 +53,14 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/dashboard/team${q ? `?${q}` : ''}`);
     },
-    trends: () => request('/dashboard/trends'),
-    sourceAnalytics: () => request('/dashboard/source-analytics'),
+    trends: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/dashboard/trends${q ? `?${q}` : ''}`);
+    },
+    sourceAnalytics: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/dashboard/source-analytics${q ? `?${q}` : ''}`);
+    },
     pendingCollections: (params = {}) => {
       const q = new URLSearchParams(params).toString();
       return request(`/dashboard/pending-collections${q ? `?${q}` : ''}`);
