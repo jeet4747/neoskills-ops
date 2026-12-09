@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Search, FileText, Download, Pencil, Trash2, Save, X, ArrowLeft, Settings2, Printer, Upload, FileCheck2,
+  ChevronDown, ChevronRight,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
@@ -163,6 +164,7 @@ export default function GSTInvoices() {
   const [enrollments, setEnrollments] = useState([]);
   const [pendingEnrolls, setPendingEnrolls] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
+  const [showAwaiting, setShowAwaiting] = useState(false);
   const [enrollSearch, setEnrollSearch] = useState('');
   const [showEnrollPicker, setShowEnrollPicker] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -310,6 +312,7 @@ export default function GSTInvoices() {
       taxRate: Number(settings.tax_rate) || 18,
       terms: settingsTermsText(settings),
     });
+    setShowAwaiting(false);
     setMode('create');
   }
 
@@ -828,65 +831,72 @@ export default function GSTInvoices() {
         <>
         {typeFilter === 'invoice' && (
           <Card>
-            <CardBody>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <FileCheck2 size={16} className="text-emerald-600" />
-                  <h3 className="font-semibold text-gray-900">GST enrollments awaiting tax invoice</h3>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">{pendingEnrolls.length}</span>
-                </div>
-                <button onClick={loadPendingEnrollments} disabled={pendingLoading} className="btn-secondary text-xs px-3 py-1.5 self-start">Refresh</button>
+            <CardBody className="py-3">
+              <div className="flex items-center justify-between gap-3">
+                <button onClick={() => setShowAwaiting((v) => !v)} className="flex items-center gap-2 min-w-0 text-left">
+                  {showAwaiting ? <ChevronDown size={15} className="text-gray-400 shrink-0" /> : <ChevronRight size={15} className="text-gray-400 shrink-0" />}
+                  <FileCheck2 size={16} className="text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-gray-900 text-sm">GST enrollments awaiting tax invoice</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">{pendingEnrolls.length}</span>
+                </button>
+                {showAwaiting && (
+                  <button onClick={loadPendingEnrollments} disabled={pendingLoading} className="btn-secondary text-xs px-3 py-1.5 shrink-0">Refresh</button>
+                )}
               </div>
-              <p className="text-xs text-gray-400 mb-3">Payments received in the GST bank account. Create the invoice here and the matching payment receipt is generated automatically.</p>
-              {pendingLoading && pendingEnrolls.length === 0 ? (
-                <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-10 skeleton" />)}</div>
-              ) : pendingEnrolls.length === 0 ? (
-                <div className="text-center py-8 text-sm text-gray-400">
-                  <FileCheck2 size={26} className="mx-auto mb-2 text-gray-300" />
-                  All GST enrollments have a tax invoice.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[820px]">
-                    <thead>
-                      <tr className="border-b border-gray-100">
-                        {['Customer', 'Course', 'Amount', 'GST Bank', 'Payment Date', ''].map((h) => (
-                          <th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pendingEnrolls.map((en) => (
-                        <tr key={en.id} className="border-b border-gray-50 hover:bg-gray-50/60">
-                          <td className="px-3 py-3">
-                            <p className="font-medium text-gray-900">{en.student_name}</p>
-                            {en.student_phone && <p className="text-xs text-gray-400">{en.student_phone}</p>}
-                          </td>
-                          <td className="px-3 py-3 text-gray-700">{en.course_name}</td>
-                          <td className="px-3 py-3">
-                            <p className="font-semibold text-gray-900">₹{Number(en.total_amount).toLocaleString('en-IN')}</p>
-                            {Number(en.pending_amount) > 0 && (
-                              <p className="text-xs text-amber-600">₹{Number(en.pending_amount).toLocaleString('en-IN')} pending</p>
-                            )}
-                          </td>
-                          <td className="px-3 py-3">
-                            <p className="text-xs font-medium text-gray-700">{en.bank_account_name || '—'}</p>
-                            {en.bank_account_number && <p className="text-[10px] text-gray-400">{en.bank_account_number}</p>}
-                          </td>
-                          <td className="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">
-                            {en.payment_date ? new Date(en.payment_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—'}
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            {!readOnly && (
-                              <button onClick={() => createFromEnrollment(en)} className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1">
-                                <Plus size={13} /> Create Invoice
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {showAwaiting && (
+                <div className="mt-3">
+                  <p className="text-xs text-gray-400 mb-3">Payments received in the GST bank account. Create the invoice here and the matching payment receipt is generated automatically.</p>
+                  {pendingLoading && pendingEnrolls.length === 0 ? (
+                    <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-10 skeleton" />)}</div>
+                  ) : pendingEnrolls.length === 0 ? (
+                    <div className="text-center py-8 text-sm text-gray-400">
+                      <FileCheck2 size={26} className="mx-auto mb-2 text-gray-300" />
+                      All GST enrollments have a tax invoice.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm min-w-[820px]">
+                        <thead>
+                          <tr className="border-b border-gray-100">
+                            {['Customer', 'Course', 'Amount', 'GST Bank', 'Payment Date', ''].map((h) => (
+                              <th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pendingEnrolls.map((en) => (
+                            <tr key={en.id} className="border-b border-gray-50 hover:bg-gray-50/60">
+                              <td className="px-3 py-3">
+                                <p className="font-medium text-gray-900">{en.student_name}</p>
+                                {en.student_phone && <p className="text-xs text-gray-400">{en.student_phone}</p>}
+                              </td>
+                              <td className="px-3 py-3 text-gray-700">{en.course_name}</td>
+                              <td className="px-3 py-3">
+                                <p className="font-semibold text-gray-900">₹{Number(en.total_amount).toLocaleString('en-IN')}</p>
+                                {Number(en.pending_amount) > 0 && (
+                                  <p className="text-xs text-amber-600">₹{Number(en.pending_amount).toLocaleString('en-IN')} pending</p>
+                                )}
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="text-xs font-medium text-gray-700">{en.bank_account_name || '—'}</p>
+                                {en.bank_account_number && <p className="text-[10px] text-gray-400">{en.bank_account_number}</p>}
+                              </td>
+                              <td className="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">
+                                {en.payment_date ? new Date(en.payment_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—'}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                {!readOnly && (
+                                  <button onClick={() => createFromEnrollment(en)} className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1">
+                                    <Plus size={13} /> Create Invoice
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </CardBody>
