@@ -826,7 +826,7 @@ export default function GSTInvoices() {
         </div>
       ) : (
         <>
-        {(typeFilter === 'invoice' || (typeFilter === 'all' && pendingEnrolls.length > 0)) && (
+        {typeFilter === 'invoice' && (
           <Card>
             <CardBody>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
