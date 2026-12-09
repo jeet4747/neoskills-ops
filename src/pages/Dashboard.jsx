@@ -291,118 +291,106 @@ export default function Dashboard() {
         const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / targetDays) : 0;
         return (
           <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h3 className="font-semibold text-gray-900">Team Targets — {currentMonthLabel}</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">Target period ends 25 {MONTH_LABELS[tm - 1]}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs text-gray-400 uppercase tracking-wider">Team Total</p>
-                  <p className="text-sm font-bold text-gray-900">
-                    {teamTotalAchieved} <span className="text-xs font-normal text-gray-400">/ {teamTotalTarget} achieved</span>
-                  </p>
-                </div>
-              </div>
-            </CardHeader>
             <CardBody className="p-0">
-              <div className="px-5 pt-4">
-                <div className="bg-primary-50 rounded-xl p-4 border border-primary-100">
-                  <div className="flex items-end justify-between mb-2 gap-3">
-                    <div>
-                      <p className="text-xs font-medium text-primary-700 uppercase tracking-wider">Total Team Target</p>
-                      <p className="text-2xl font-bold text-gray-900 mt-0.5">
-                        {teamTotalAchieved} <span className="text-sm font-normal text-gray-400">/ {teamTotalTarget}</span>
-                      </p>
-                    </div>
-                    <p className={`text-lg font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{teamPct}%</p>
+              {/* Compact total header */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4 border-b border-gray-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
+                    <Target size={17} />
                   </div>
-                  <div className="w-full bg-primary-100 rounded-full h-2.5">
-                    <div className="h-2.5 rounded-full transition-all duration-500"
+                  <div>
+                    <h3 className="font-semibold text-gray-900 leading-tight">Team Targets</h3>
+                    <p className="text-[11px] text-gray-400">{currentMonthLabel} · ends 25 {MONTH_LABELS[tm - 1]}</p>
+                  </div>
+                </div>
+                <div className="flex-1 min-w-[200px]">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <p className="text-xs text-gray-500">
+                      <span className="font-bold text-gray-900">{teamTotalAchieved}</span> of {teamTotalTarget} nominations
+                    </p>
+                    <p className={`text-xs font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{teamPct}%</p>
+                  </div>
+                  <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+                    <div className="h-2 rounded-full transition-all duration-500"
                       style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#003B7A' }} />
                   </div>
-                  {teamTotalTarget > 0 && (
-                    <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
-                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Pending</p>
-                        <p className="text-sm font-bold text-gray-900">{remainingTarget}</p>
-                      </div>
-                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
-                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Days left</p>
-                        <p className="text-sm font-bold text-gray-900">{daysLeft}</p>
-                      </div>
-                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
-                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Need / day</p>
-                        <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-primary-700'}`}>
-                          {remainingTarget === 0 ? 'Done' : perDayNeeded}
-                        </p>
-                      </div>
-                      <div className="bg-white/70 rounded-lg px-2.5 py-2 border border-primary-100/60">
-                        <p className="text-[10px] uppercase tracking-wide text-gray-500">Base pace</p>
-                        <p className="text-sm font-bold text-gray-900">{perDayPace.toFixed(1)}<span className="text-[10px] font-normal text-gray-400">/day</span></p>
-                      </div>
-                    </div>
-                  )}
-                  {teamTotalTarget > 0 && (
-                    <div className={`mt-3 rounded-lg px-3 py-2.5 text-base font-bold leading-snug ${
-                      remainingTarget === 0
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        : 'bg-primary-600 text-white shadow-sm'
-                    }`}>
-                      {remainingTarget === 0
-                        ? '🎉 Team target achieved.'
-                        : daysLeft > 0
-                          ? `To hit ${teamTotalTarget}, get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`
-                          : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
-                    </div>
-                  )}
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
+
+              {/* Slim pacing strip */}
+              {teamTotalTarget > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-gray-100 border-b border-gray-100">
+                  <div className="bg-gray-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-gray-400">Pending</p>
+                    <p className="text-sm font-bold text-gray-900">{remainingTarget}</p>
+                  </div>
+                  <div className="bg-gray-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-gray-400">Days left</p>
+                    <p className="text-sm font-bold text-gray-900">{daysLeft > 0 ? daysLeft : 'Ended'}</p>
+                  </div>
+                  <div className="bg-gray-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-gray-400">Need / day</p>
+                    <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-primary-700'}`}>
+                      {remainingTarget === 0 ? 'Done' : (perDayNeeded ?? '—')}
+                    </p>
+                  </div>
+                  <div className="bg-gray-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-gray-400">Base pace</p>
+                    <p className="text-sm font-bold text-gray-900">{perDayPace.toFixed(1)}<span className="text-[10px] font-normal text-gray-400">/day</span></p>
+                  </div>
+                </div>
+              )}
+
+              {/* Slim nudge */}
+              {teamTotalTarget > 0 && (
+                <div className={`mx-4 mt-3 rounded-lg px-3 py-2 text-[11px] sm:text-xs font-semibold leading-snug ${
+                  remainingTarget === 0
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                    : 'bg-primary-50 text-primary-700 border border-primary-100'
+                }`}>
+                  {remainingTarget === 0
+                    ? '🎉 Team target achieved.'
+                    : daysLeft > 0
+                      ? `Get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'} to hit ${teamTotalTarget}.`
+                      : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
+                </div>
+              )}
+
+              {/* Dense member grid */}
+              <div className="px-4 pt-1 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-5">
                 {rows.map((r) => {
                   const pct = r.hasTarget && r.target ? Math.min(100, Math.round((r.achieved / r.target) * 100)) : 0;
                   const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
                   const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
-                  const pace = targetDays > 0 ? ((Number(r.target) || 0) / targetDays) : 0;
                   return (
-                    <div key={r.id} className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                      <div className="flex items-center gap-2 mb-3">
-                        <div className="w-8 h-8 bg-primary-100 rounded-lg flex items-center justify-center text-primary-700 text-xs font-bold shrink-0">
-                          {r.name?.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{r.name}</p>
-                        </div>
-                        {pct >= 100 && <span className="text-xs ml-auto">🎉</span>}
+                    <div key={r.id} className="flex items-center gap-2.5 py-2 border-b border-gray-50 last:border-0">
+                      <div className="w-7 h-7 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center text-[11px] font-bold shrink-0">
+                        {r.name?.charAt(0).toUpperCase()}
                       </div>
-                      {r.hasTarget ? (
-                        <>
-                          <div className="flex items-end justify-between mb-1.5">
-                            <p className="text-lg font-bold text-gray-900">{r.achieved} <span className="text-xs font-normal text-gray-400">/ {r.target}</span></p>
-                            <p className={`text-xs font-bold ${pct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{pct}%</p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="text-xs font-medium text-gray-900 truncate">{r.name}</p>
+                          {r.hasTarget ? (
+                            <p className="text-[11px] text-gray-400 whitespace-nowrap">
+                              <span className="font-bold text-gray-900">{r.achieved}</span>/{r.target}
+                              <span className={`ml-1.5 font-bold ${pct >= 100 ? 'text-emerald-600' : 'text-primary-600'}`}>{pct}%</span>
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-gray-400 whitespace-nowrap">No target</p>
+                          )}
+                        </div>
+                        {r.hasTarget && (
+                          <div className="mt-1 flex items-center gap-2">
+                            <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                              <div className="h-1.5 rounded-full transition-all duration-500"
+                                style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? '#10B981' : '#003B7A' }} />
+                            </div>
+                            <span className="text-[10px] text-gray-400 whitespace-nowrap tabular-nums">
+                              {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day` : `${remaining} left`}
+                            </span>
                           </div>
-                          <div className="w-full bg-gray-200 rounded-full h-2">
-                            <div className="h-2 rounded-full transition-all duration-500"
-                              style={{ width: `${pct}%`, backgroundColor: pct >= 100 ? '#10B981' : '#003B7A' }} />
-                          </div>
-                          <div className={`mt-2.5 rounded-lg px-2.5 py-2 text-xs font-bold leading-snug ${
-                            remaining === 0
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : 'bg-primary-600 text-white shadow-sm'
-                          }`}>
-                            {remaining === 0
-                              ? '🎉 Target achieved'
-                              : daysLeft > 0
-                                ? `Need ${perDay}/day for ${daysLeft} day${daysLeft === 1 ? '' : 's'} · ${remaining} pending`
-                                : `${remaining} pending · target period ended`}
-                          </div>
-                          <p className="text-[10px] text-gray-400 mt-1.5">
-                            Base pace {pace.toFixed(1)}/day · ends 25 {MONTH_LABELS[tm - 1]}
-                          </p>
-                        </>
-                      ) : (
-                        <p className="text-xs text-gray-400">No target set this month</p>
-                      )}
+                        )}
+                      </div>
                     </div>
                   );
                 })}
