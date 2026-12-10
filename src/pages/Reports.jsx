@@ -10,6 +10,7 @@ import { CATEGORIES } from '../config/constants';
 import { istMonth } from '../utils/ist';
 import AnnualPendingReport from '../components/Reports/AnnualPendingReport';
 import SmeReport from '../components/Reports/SmeReport';
+import CompanyAuditReport from '../components/Reports/CompanyAuditReport';
 
 const EMPTY_FILTERS = { category: '', status: '', from: '', to: '', sales_user_id: '' };
 
@@ -95,6 +96,7 @@ export default function Reports() {
     { key: 'pending', label: 'Pending Payments' },
     { key: 'annual', label: 'Annual Pending Payments' },
     { key: 'sme', label: 'SME' },
+    { key: 'company', label: 'CA Audit (Company-wise)' },
   ];
 
   const categoryCols = [
@@ -223,6 +225,8 @@ export default function Reports() {
         <AnnualPendingReport data={annualData} loading={loadingAnnual} />
       ) : activeTab === 'sme' ? (
         <SmeReport data={smeData} loading={loadingSme} />
+      ) : activeTab === 'company' ? (
+        <CompanyAuditReport />
       ) : loading ? (
         <div className="space-y-3">
           <div className="h-12 skeleton w-full" />

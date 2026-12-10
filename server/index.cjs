@@ -4246,6 +4246,242 @@ app.get('/api/reports/sme', auth(['admin', 'manager', 'ops']), async (req, res) 
     res.status(500).json({ error: e.message });
   }
 });
+// ---------- Company-wise CA audit report ----------
+const AUDIT_COMPANY_ORDER = ['neoskills', 'careervue', 'frolics', 'other'];
+
+function auditDateParam(value) {
+  const s = String(value || '').trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+function auditDateLabel(value) {
+  if (!value) return '';
+  const d = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+function auditCompanyMeta(key, gstSettings) {
+  const brand = BRANDS[key];
+  return {
+    key,
+    name: brand?.name || 'Other / Unspecified',
+    address: brand?.address || '',
+    pan: brand?.pan || '',
+    // Only the Neoskills entity has GST registration details stored in the app.
+    gstin: key === 'neoskills' ? (gstSettings?.gstin || '') : '',
+  };
+}
+
+async function loadCompanyAudit({ from, to }) {
+  const conditions = [];
+  const params = [];
+  const auditDate = `COALESCE(CASE WHEN r.receipt_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN substring(r.receipt_date from 1 for 10)::date END, r.created_at::date)`;
+  if (from) {
+    params.push(from);
+    conditions.push(`${auditDate} >= $${params.length}`);
+  }
+  if (to) {
+    params.push(to);
+    conditions.push(`${auditDate} <= $${params.length}`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const [receiptsRes, settingsRes] = await Promise.all([
+    query(
+      `SELECT r.id, r.receipt_number, r.prefix, r.sequence, r.company,
+              ${auditDate}::text AS invoice_date,
+              r.student_name, r.student_phone, r.student_email, r.student_city,
+              r.course_name, r.items, r.tax_rate, r.discount, r.subtotal, r.tax_amount,
+              r.total_amount, r.received_amount, r.balance_amount, r.payment_mode,
+              r.transaction_id, r.bank_account_name, r.bank_account_number, r.bank_name,
+              r.bank_ifsc, r.notes, r.enrollment_id, r.created_at,
+              u.name AS created_by_name,
+              e.status AS enrollment_status, e.total_amount AS enrollment_total,
+              e.created_at AS enrolled_at,
+              COALESCE(NULLIF(su.name, ''), 'Unassigned') AS salesperson,
+              (SELECT i.invoice_number FROM gst_invoices i
+               WHERE i.enrollment_id = r.enrollment_id AND i.doc_type = 'invoice'
+               ORDER BY i.id DESC LIMIT 1) AS gst_invoice_number,
+              COALESCE((SELECT SUM(p.amount_paid) FROM payments p
+                        WHERE p.enrollment_id = r.enrollment_id AND p.status = 'approved'), 0) AS paid_total,
+              (SELECT COUNT(*) FROM payments p WHERE p.enrollment_id = r.enrollment_id) AS payment_count
+       FROM receipts r
+       LEFT JOIN users u ON u.id = r.created_by
+       LEFT JOIN enrollments e ON e.id = r.enrollment_id
+       LEFT JOIN users su ON su.id = e.sales_user_id
+       ${where}
+       ORDER BY r.company, ${auditDate}, r.receipt_number`,
+      params
+    ),
+    query('SELECT gstin FROM gst_settings WHERE id = 1').catch(() => ({ rows: [] })),
+  ]);
+
+  const gstSettings = settingsRes.rows[0] || null;
+  const receiptIds = receiptsRes.rows.map((r) => r.id);
+  let paymentRows = [];
+  if (receiptIds.length) {
+    const payRes = await query(
+      `SELECT r.id AS receipt_id, r.receipt_number, r.company, r.student_name AS customer_name,
+              p.id, p.amount_paid, p.payment_mode, p.transaction_id, p.status,
+              to_char(p.payment_date, 'YYYY-MM-DD') AS payment_date,
+              p.collection_month, p.created_at, p.approved_at,
+              ba.account_name, ba.account_number, ba.bank_name, ba.ifsc
+       FROM receipts r
+       JOIN payments p ON p.enrollment_id = r.enrollment_id
+       LEFT JOIN bank_accounts ba ON ba.id = p.bank_account_id
+       WHERE r.id = ANY($1::int[])
+       ORDER BY r.company, p.payment_date NULLS LAST, p.id`,
+      [receiptIds]
+    );
+    paymentRows = payRes.rows;
+  }
+  const paymentsByReceipt = new Map();
+  for (const p of paymentRows) {
+    if (!paymentsByReceipt.has(p.receipt_id)) paymentsByReceipt.set(p.receipt_id, []);
+    paymentsByReceipt.get(p.receipt_id).push({
+      id: p.id,
+      amount_paid: Number(p.amount_paid) || 0,
+      payment_mode: p.payment_mode || '',
+      transaction_id: p.transaction_id || '',
+      status: p.status || '',
+      payment_date: p.payment_date || '',
+      collection_month: p.collection_month || '',
+      created_at: p.created_at,
+      approved_at: p.approved_at,
+      bank_name: p.bank_name || '',
+      account_name: p.account_name || '',
+      account_number: p.account_number || '',
+      ifsc: p.ifsc || '',
+    });
+  }
+
+  const groups = new Map();
+  for (const raw of receiptsRes.rows) {
+    const rawKey = String(raw.company || '').trim().toLowerCase();
+    const key = BRANDS[rawKey] ? rawKey : 'other';
+    if (!groups.has(key)) groups.set(key, { ...auditCompanyMeta(key, gstSettings), rows: [], payments: [] });
+    const items = Array.isArray(raw.items) ? raw.items : [];
+    const row = {
+      id: raw.id,
+      invoice_number: raw.receipt_number,
+      invoice_date: raw.invoice_date,
+      company: key,
+      customer_name: raw.student_name || '',
+      phone: raw.student_phone || '',
+      email: raw.student_email || '',
+      city: raw.student_city || '',
+      course: raw.course_name || '',
+      salesperson: raw.salesperson || 'Unassigned',
+      enrollment_id: raw.enrollment_id,
+      enrollment_status: raw.enrollment_status || '',
+      enrollment_total: Number(raw.enrollment_total) || 0,
+      enrolled_at: raw.enrolled_at,
+      items,
+      subtotal: Number(raw.subtotal) || 0,
+      discount: Number(raw.discount) || 0,
+      tax_rate: Number(raw.tax_rate) || 0,
+      tax_amount: Number(raw.tax_amount) || 0,
+      total_amount: Number(raw.total_amount) || 0,
+      received_amount: Number(raw.received_amount) || 0,
+      balance_amount: Number(raw.balance_amount) || 0,
+      payment_mode: raw.payment_mode || '',
+      transaction_id: raw.transaction_id || '',
+      bank_account_name: raw.bank_account_name || '',
+      bank_account_number: raw.bank_account_number || '',
+      bank_name: raw.bank_name || '',
+      bank_ifsc: raw.bank_ifsc || '',
+      notes: raw.notes || '',
+      gst_invoice_number: raw.gst_invoice_number || '',
+      created_by_name: raw.created_by_name || '',
+      created_at: raw.created_at,
+      paid_total: Number(raw.paid_total) || 0,
+      payment_count: Number(raw.payment_count) || 0,
+      payments: paymentsByReceipt.get(raw.id) || [],
+    };
+    groups.get(key).rows.push(row);
+  }
+
+  const companies = AUDIT_COMPANY_ORDER
+    .filter((key) => groups.has(key))
+    .map((key) => {
+      const g = groups.get(key);
+      const totals = g.rows.reduce((acc, r) => ({
+        invoices: acc.invoices + 1,
+        taxable: acc.taxable + r.subtotal,
+        discount: acc.discount + r.discount,
+        tax: acc.tax + r.tax_amount,
+        total: acc.total + r.total_amount,
+        received: acc.received + r.received_amount,
+        balance: acc.balance + r.balance_amount,
+      }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
+      const payments = g.rows.flatMap((r) => r.payments.map((p) => ({
+        ...p,
+        invoice_number: r.invoice_number,
+        customer_name: r.customer_name,
+      })));
+      return { ...g, totals, payments };
+    });
+
+  const totals = companies.reduce((acc, c) => ({
+    invoices: acc.invoices + c.totals.invoices,
+    taxable: acc.taxable + c.totals.taxable,
+    discount: acc.discount + c.totals.discount,
+    tax: acc.tax + c.totals.tax,
+    total: acc.total + c.totals.total,
+    received: acc.received + c.totals.received,
+    balance: acc.balance + c.totals.balance,
+  }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
+
+  const periodLabel = from && to
+    ? `${auditDateLabel(from)} to ${auditDateLabel(to)}`
+    : from
+      ? `From ${auditDateLabel(from)}`
+      : to
+        ? `Up to ${auditDateLabel(to)}`
+        : 'All time';
+
+  return {
+    range: { from: from || null, to: to || null },
+    periodLabel,
+    generated_at: new Date().toISOString(),
+    generatedLabel: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    companies,
+    totals,
+  };
+}
+
+app.get('/api/reports/company-audit', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const from = auditDateParam(req.query.from);
+    const to = auditDateParam(req.query.to);
+    const data = await loadCompanyAudit({ from, to });
+    data.companies = data.companies.map((c) => ({ ...c, periodLabel: data.periodLabel }));
+    res.json(data);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/reports/company-audit/export', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const from = auditDateParam(req.query.from);
+    const to = auditDateParam(req.query.to);
+    const data = await loadCompanyAudit({ from, to });
+    const subtitle = [data.periodLabel, `Generated ${data.generatedLabel}`].filter(Boolean).join('  |  ');
+    data.subtitle = subtitle;
+    data.companies = data.companies.map((c) => ({ ...c, periodLabel: data.periodLabel }));
+    const builder = require('./company_audit_export.cjs').buildCompanyAuditWorkbook;
+    const buffer = await builder(data);
+    const label = `${from || 'all'}-to-${to || 'all'}`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="CA-audit-company-wise-${label}.xlsx"`);
+    res.send(buffer);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.use(express.static('dist'));
 app.use((req, res) => {
   if (!req.path.startsWith('/api')) {

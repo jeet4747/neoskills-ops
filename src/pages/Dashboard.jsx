@@ -7,8 +7,7 @@ import {
   ArrowUpRight, ArrowDownRight, Crown, PieChart as PieChartIcon,
 } from 'lucide-react';
 import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell,
+  Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
 } from 'recharts';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -153,7 +152,6 @@ export default function Dashboard() {
   const [pendingLoading, setPendingLoading] = useState(false);
   const [showPending, setShowPending] = useState(false);
   const [upcoming, setUpcoming] = useState([]);
-  const [revenueView, setRevenueView] = useState('monthly');
   const [teamSort, setTeamSort] = useState({ key: 'achieved', dir: 'desc' });
 
   const [targets, setTargets] = useState([]);
@@ -339,6 +337,8 @@ export default function Dashboard() {
 
   const remainingTarget = Math.max(0, teamTotalTarget - teamTotalAchieved);
   const perDayNeeded = daysLeft > 0 ? Math.ceil(remainingTarget / daysLeft) : null;
+  const weeksLeft = daysLeft > 0 ? Math.max(1, Math.ceil(daysLeft / 7)) : 0;
+  const perWeekNeeded = weeksLeft > 0 ? Math.ceil(remainingTarget / weeksLeft) : null;
   const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / targetDays) : 0;
 
   const leaderboard = [...teamRows].sort((a, b) => b.achieved - a.achieved || b.revenue - a.revenue);
@@ -358,35 +358,6 @@ export default function Dashboard() {
     setTeamSort((s) => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
   }
 
-  // Revenue chart aggregation (monthly / quarterly / yearly) from the same
-  // /dashboard/trends response — no extra API calls.
-  const revenueData = (() => {
-    if (revenueView === 'monthly') {
-      return trends.map((t) => {
-        const d = new Date(t.month + '-01');
-        return {
-          label: MONTH_LABELS[d.getMonth()],
-          full: `${MONTH_LABELS[d.getMonth()]} ${d.getFullYear()}`,
-          revenue: Number(t.revenue) || 0,
-          deals: Number(t.deals) || 0,
-        };
-      });
-    }
-    const grouped = new Map();
-    for (const t of trends) {
-      const d = new Date(t.month + '-01');
-      const quarter = Math.floor(d.getMonth() / 3) + 1;
-      const key = revenueView === 'quarterly' ? `${d.getFullYear()}-Q${quarter}` : `${d.getFullYear()}`;
-      const label = revenueView === 'quarterly' ? `Q${quarter} ${String(d.getFullYear()).slice(2)}` : `${d.getFullYear()}`;
-      const current = grouped.get(key) || { label, full: revenueView === 'quarterly' ? `Q${quarter} ${d.getFullYear()}` : `${d.getFullYear()}`, revenue: 0, deals: 0 };
-      current.revenue += Number(t.revenue) || 0;
-      current.deals += Number(t.deals) || 0;
-      grouped.set(key, current);
-    }
-    return [...grouped.values()];
-  })();
-  const revenueTotal = revenueData.reduce((s, d) => s + d.revenue, 0);
-  const bestRevenue = revenueData.reduce((best, d) => (d.revenue > (best?.revenue || 0) ? d : best), null);
   const revenueDelta = pctChange(summary?.total_revenue, summary?.prev_revenue);
 
   // Business-by-source donut data. Categories come straight from the API.
@@ -538,74 +509,121 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* C. Revenue analytics + insights / personal target */}
+      {/* C. Team targets + insights / personal target */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="font-semibold text-ink">Revenue Analytics</h3>
-              <p className="text-xs text-slate-400">Collections in the 12 months to {currentMonthLabel}</p>
-            </div>
-            <div className="inline-flex self-start rounded-xl bg-slate-100 p-1">
-              {[['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']].map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setRevenueView(key)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    revenueView === key ? 'bg-white text-brand shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <CardBody>
-            <div className="mb-4 flex flex-wrap gap-x-8 gap-y-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">This month</p>
-                <p className="text-lg font-bold text-ink">{fmtINR(summary?.total_revenue || 0)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Period total</p>
-                <p className="text-lg font-bold text-ink">{fmtINR(revenueTotal)}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Best period</p>
-                <p className="text-lg font-bold text-ink">
-                  {bestRevenue ? fmtINR(bestRevenue.revenue) : '—'}
-                  {bestRevenue && <span className="ml-1 text-xs font-medium text-slate-400">{bestRevenue.label}</span>}
-                </p>
-              </div>
-            </div>
-            <div className="h-64 sm:h-72">
-              {revenueData.length ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={revenueData} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#1765E8" stopOpacity={0.2} />
-                        <stop offset="100%" stopColor="#1765E8" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94A3B8' }} dy={6} />
-                    <YAxis tickFormatter={fmtINR} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#94A3B8' }} width={58} />
-                    <Tooltip
-                      formatter={(value) => [fmtFullINR(value), 'Revenue']}
-                      labelFormatter={(label, payload) => payload?.[0]?.payload?.full || label}
-                      contentStyle={{ borderRadius: 12, border: '1px solid #E2E8F0', fontSize: 12, boxShadow: '0 8px 24px rgba(15,23,42,0.12)' }}
+        {(targets.length > 0 || team.length > 0) && (
+          <Card className="xl:col-span-2">
+            <CardBody className="p-0">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-100 px-5 py-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                    <Target size={17} />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold leading-tight text-ink">Team Targets</h3>
+                    <p className="text-[11px] text-slate-400">{currentMonthLabel} · ends 25 {MONTH_LABELS[tm - 1]}</p>
+                  </div>
+                </div>
+                <div className="min-w-[200px] flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <p className="text-xs text-slate-500">
+                      <span className="font-bold text-ink">{teamTotalAchieved}</span> of {teamTotalTarget} nominations
+                    </p>
+                    <p className={`text-xs font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{teamPct}%</p>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-2 rounded-full transition-all duration-500"
+                      style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#1765E8' }}
                     />
-                    <Area type="monotone" dataKey="revenue" stroke="#1765E8" strokeWidth={2.5} fill="url(#revenueFill)" dot={false} activeDot={{ r: 4, fill: '#1765E8' }} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <EmptyState icon={TrendingUp} title="No revenue history yet" text="Approved collections will appear here." />
+                  </div>
+                </div>
+              </div>
+
+              {teamTotalTarget > 0 && (
+                <div className="grid grid-cols-2 gap-px border-b border-slate-100 bg-slate-100 sm:grid-cols-4">
+                  <div className="bg-slate-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Pending</p>
+                    <p className="text-sm font-bold text-ink">{remainingTarget}</p>
+                  </div>
+                  <div className="bg-slate-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Days left</p>
+                    <p className="text-sm font-bold text-ink">{daysLeft > 0 ? daysLeft : 'Ended'}</p>
+                  </div>
+                  <div className="bg-slate-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / day</p>
+                    <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
+                      {remainingTarget === 0 ? 'Done' : (perDayNeeded ?? '—')}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50/70 px-4 py-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / week</p>
+                    <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
+                      {remainingTarget === 0 ? 'Done' : (perWeekNeeded ?? '—')}
+                    </p>
+                  </div>
+                </div>
               )}
-            </div>
-          </CardBody>
-        </Card>
+
+              {teamTotalTarget > 0 && (
+                <div className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-[11px] font-semibold leading-snug sm:text-xs ${
+                  remainingTarget === 0
+                    ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                    : 'border-brand/10 bg-brand/5 text-brand'
+                }`}>
+                  {remainingTarget === 0
+                    ? 'Team target achieved.'
+                    : daysLeft > 0
+                      ? `Get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day (${perWeekNeeded}/week) for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'} to hit ${teamTotalTarget}.`
+                      : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
+                </div>
+              )}
+
+              <div className="max-h-[300px] overflow-y-auto px-4 pb-3 pt-1 [scrollbar-width:thin]">
+                <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2 lg:grid-cols-3">
+                  {teamRows.map((r) => {
+                    const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
+                    const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
+                    const perWeek = daysLeft > 0 ? Math.ceil(remaining / Math.max(1, Math.ceil(daysLeft / 7))) : null;
+                    return (
+                      <div key={r.id} className="flex items-center gap-2.5 border-b border-slate-50 py-2 last:border-0">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-[11px] font-bold text-brand">
+                          {r.name?.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="truncate text-xs font-medium text-ink" title={r.name}>{r.name}</p>
+                            {r.hasTarget ? (
+                              <p className="whitespace-nowrap text-[13px] font-bold text-slate-600">
+                                <span className="font-bold text-ink">{r.achieved}</span>/{r.target}
+                                <span className={`ml-1.5 font-bold ${r.pct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{r.pct}%</span>
+                              </p>
+                            ) : (
+                              <p className="whitespace-nowrap text-[11px] font-medium text-slate-400">No target</p>
+                            )}
+                          </div>
+                          {r.hasTarget && (
+                            <div className="mt-1 flex items-center gap-2">
+                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className="h-1.5 rounded-full transition-all duration-500"
+                                  style={{ width: `${r.pct}%`, backgroundColor: r.pct >= 100 ? '#10B981' : '#1765E8' }}
+                                />
+                              </div>
+                              <span className="whitespace-nowrap text-[11px] font-bold tabular-nums text-slate-500">
+                                {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day · ${perWeek}/wk` : `${remaining} left`}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+        )}
 
         {isSales ? (
           <Card>
@@ -664,7 +682,7 @@ export default function Dashboard() {
             </CardBody>
           </Card>
         ) : (
-          <Card className="flex flex-col">
+          <Card className={`flex flex-col ${targets.length > 0 || team.length > 0 ? '' : 'xl:col-span-3'}`}>
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="text-violet-500" />
@@ -709,118 +727,6 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* D. Team targets */}
-      {(targets.length > 0 || team.length > 0) && (
-        <Card>
-          <CardBody className="p-0">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-                  <Target size={17} />
-                </div>
-                <div>
-                  <h3 className="font-semibold leading-tight text-ink">Team Targets</h3>
-                  <p className="text-[11px] text-slate-400">{currentMonthLabel} · ends 25 {MONTH_LABELS[tm - 1]}</p>
-                </div>
-              </div>
-              <div className="min-w-[200px] flex-1">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <p className="text-xs text-slate-500">
-                    <span className="font-bold text-ink">{teamTotalAchieved}</span> of {teamTotalTarget} nominations
-                  </p>
-                  <p className={`text-xs font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{teamPct}%</p>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-2 rounded-full transition-all duration-500"
-                    style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#1765E8' }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {teamTotalTarget > 0 && (
-              <div className="grid grid-cols-2 gap-px border-b border-slate-100 bg-slate-100 sm:grid-cols-4">
-                <div className="bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Pending</p>
-                  <p className="text-sm font-bold text-ink">{remainingTarget}</p>
-                </div>
-                <div className="bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Days left</p>
-                  <p className="text-sm font-bold text-ink">{daysLeft > 0 ? daysLeft : 'Ended'}</p>
-                </div>
-                <div className="bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / day</p>
-                  <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
-                    {remainingTarget === 0 ? 'Done' : (perDayNeeded ?? '—')}
-                  </p>
-                </div>
-                <div className="bg-slate-50/70 px-4 py-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400">Base pace</p>
-                  <p className="text-sm font-bold text-ink">
-                    {perDayPace.toFixed(1)}<span className="text-[10px] font-normal text-slate-400">/day</span>
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {teamTotalTarget > 0 && (
-              <div className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-[11px] font-semibold leading-snug sm:text-xs ${
-                remainingTarget === 0
-                  ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
-                  : 'border-brand/10 bg-brand/5 text-brand'
-              }`}>
-                {remainingTarget === 0
-                  ? 'Team target achieved.'
-                  : daysLeft > 0
-                    ? `Get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'} to hit ${teamTotalTarget}.`
-                    : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-x-5 px-4 pb-3 pt-1 md:grid-cols-2 lg:grid-cols-3">
-              {teamRows.map((r) => {
-                const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
-                const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
-                return (
-                  <div key={r.id} className="flex items-center gap-2.5 border-b border-slate-50 py-2 last:border-0">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-[11px] font-bold text-brand">
-                      {r.name?.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <p className="truncate text-xs font-medium text-ink">{r.name}</p>
-                        {r.hasTarget ? (
-                          <p className="whitespace-nowrap text-[13px] font-bold text-slate-600">
-                            <span className="font-bold text-ink">{r.achieved}</span>/{r.target}
-                            <span className={`ml-1.5 font-bold ${r.pct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{r.pct}%</span>
-                          </p>
-                        ) : (
-                          <p className="whitespace-nowrap text-[11px] font-medium text-slate-400">No target</p>
-                        )}
-                      </div>
-                      {r.hasTarget && (
-                        <div className="mt-1 flex items-center gap-2">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-1.5 rounded-full transition-all duration-500"
-                              style={{ width: `${r.pct}%`, backgroundColor: r.pct >= 100 ? '#10B981' : '#1765E8' }}
-                            />
-                          </div>
-                          <span className="whitespace-nowrap text-xs font-bold tabular-nums text-slate-500">
-                            {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day` : `${remaining} left`}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardBody>
-        </Card>
-      )}
-
       {/* E + G. Team performance and leaderboard */}
       {isManager && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -832,9 +738,9 @@ export default function Dashboard() {
               </div>
               <Users size={18} className="text-slate-300" />
             </div>
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] overflow-auto [scrollbar-width:thin]">
               <table className="w-full text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-slate-100 text-left">
                     <th className="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Member</th>
                     <th

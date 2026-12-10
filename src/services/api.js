@@ -178,6 +178,33 @@ export const api = {
     },
     pendingAnnual: () => request('/reports/pending-annual'),
     sme: () => request('/reports/sme'),
+    companyAudit: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/reports/company-audit${q ? `?${q}` : ''}`);
+    },
+    companyAuditExport: async (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      const token = getToken();
+      const res = await fetch(`${BASE}/reports/company-audit/export${q ? `?${q}` : ''}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.status === 401) {
+        localStorage.removeItem('token');
+        window.location.href = '/login';
+        throw new Error('Unauthorized');
+      }
+      if (!res.ok) {
+        let data = {};
+        try { data = await res.json(); } catch { /* not json */ }
+        throw new Error(data.error || 'Export failed');
+      }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `CA-audit-company-wise-${params.from || 'all'}-to-${params.to || 'all'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
   },
   users: {
     list: () => request('/users'),
