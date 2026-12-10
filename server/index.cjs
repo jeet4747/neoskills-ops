@@ -4287,7 +4287,21 @@ async function loadCompanyAudit({ from, to }) {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
-  const [receiptsRes, settingsRes] = await Promise.all([
+  // GST invoices are a separate register from receipts, so they get their own
+  // date bounds (based on the invoice date in IST).
+  const gstConditions = [];
+  const gstParams = [];
+  if (from) {
+    gstParams.push(from);
+    gstConditions.push(`(i.invoice_date AT TIME ZONE 'Asia/Kolkata')::date >= $${gstParams.length}`);
+  }
+  if (to) {
+    gstParams.push(to);
+    gstConditions.push(`(i.invoice_date AT TIME ZONE 'Asia/Kolkata')::date <= $${gstParams.length}`);
+  }
+  const gstWhere = gstConditions.length ? `AND ${gstConditions.join(' AND ')}` : '';
+
+  const [receiptsRes, settingsRes, gstInvoicesRes] = await Promise.all([
     query(
       `SELECT r.id, r.receipt_number, r.prefix, r.sequence, r.company,
               ${auditDate}::text AS invoice_date,
@@ -4314,7 +4328,17 @@ async function loadCompanyAudit({ from, to }) {
        ORDER BY r.company, ${auditDate}, r.receipt_number`,
       params
     ),
-    query('SELECT gstin FROM gst_settings WHERE id = 1').catch(() => ({ rows: [] })),
+    query('SELECT entity_name, gstin, pan, address, sac FROM gst_settings WHERE id = 1').catch(() => ({ rows: [] })),
+    query(
+      `SELECT i.id, i.invoice_number,
+              to_char(i.invoice_date AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS invoice_date,
+              i.student_name, i.company, i.subtotal, i.cgst, i.sgst, i.igst,
+              i.total_amount, i.status
+       FROM gst_invoices i
+       WHERE i.doc_type = 'invoice' ${gstWhere}
+       ORDER BY i.invoice_date, i.id`,
+      gstParams
+    ).catch(() => ({ rows: [] })),
   ]);
 
   const gstSettings = settingsRes.rows[0] || null;
@@ -4433,6 +4457,47 @@ async function loadCompanyAudit({ from, to }) {
     balance: acc.balance + c.totals.balance,
   }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
 
+  const gstRows = gstInvoicesRes.rows.map((r) => {
+    const total = Number(r.total_amount) || 0;
+    const paid = String(r.status || '').toLowerCase() === 'paid';
+    const tax = (Number(r.cgst) || 0) + (Number(r.sgst) || 0) + (Number(r.igst) || 0);
+    return {
+      id: r.id,
+      invoice_number: r.invoice_number || '',
+      invoice_date: r.invoice_date || '',
+      customer_name: r.student_name || r.company || '',
+      company: r.company || '',
+      subtotal: Number(r.subtotal) || 0,
+      cgst: Number(r.cgst) || 0,
+      sgst: Number(r.sgst) || 0,
+      igst: Number(r.igst) || 0,
+      tax_amount: tax,
+      total_amount: total,
+      received_amount: paid ? total : 0,
+      balance_amount: paid ? 0 : total,
+      status: r.status || '',
+    };
+  });
+
+  const gstTotals = gstRows.reduce((acc, r) => ({
+    invoices: acc.invoices + 1,
+    taxable: acc.taxable + r.subtotal,
+    tax: acc.tax + r.tax_amount,
+    total: acc.total + r.total_amount,
+    received: acc.received + r.received_amount,
+    balance: acc.balance + r.balance_amount,
+  }), { invoices: 0, taxable: 0, tax: 0, total: 0, received: 0, balance: 0 });
+
+  const gst = {
+    entity_name: gstSettings?.entity_name || 'Neoskills',
+    gstin: gstSettings?.gstin || '',
+    pan: gstSettings?.pan || '',
+    address: gstSettings?.address || '',
+    sac: gstSettings?.sac || '',
+    invoices: gstRows,
+    totals: gstTotals,
+  };
+
   const periodLabel = from && to
     ? `${auditDateLabel(from)} to ${auditDateLabel(to)}`
     : from
@@ -4448,6 +4513,7 @@ async function loadCompanyAudit({ from, to }) {
     generatedLabel: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     companies,
     totals,
+    gst,
   };
 }
 
