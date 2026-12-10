@@ -42,17 +42,17 @@ function sheetName(name, used) {
   return candidate;
 }
 
-function titleRow(ws, title, subtitle) {
-  ws.mergeCells('A1:F1');
-  const titleCell = ws.getCell('A1');
+function titleRow(ws, title, subtitle, cols = 6) {
+  ws.mergeCells(1, 1, 1, cols);
+  const titleCell = ws.getCell(1, 1);
   titleCell.value = title;
   titleCell.font = { bold: true, size: 16, color: { argb: NAVY } };
   titleCell.alignment = { vertical: 'middle' };
   ws.getRow(1).height = 26;
 
   if (subtitle) {
-    ws.mergeCells('A2:F2');
-    const sub = ws.getCell('A2');
+    ws.mergeCells(2, 1, 2, cols);
+    const sub = ws.getCell(2, 1);
     sub.value = subtitle;
     sub.font = { size: 10, color: { argb: MUTED } };
     ws.getRow(2).height = 18;
@@ -92,7 +92,7 @@ function styleDataRow(row, index, numCols = []) {
   });
 }
 
-function styleTotalRow(row, span, label = 'TOTAL') {  row.getCell(1).value = label;
+function styleTotalRow(row, span) {
   for (let c = 1; c <= span; c += 1) {
     const cell = row.getCell(c);
     cell.font = { bold: true, size: 10, color: { argb: INK } };
@@ -112,9 +112,9 @@ function setWidths(ws, widths) {
 
 function addSummarySheet(wb, data) {
   const ws = wb.addWorksheet('Summary', { views: [{ state: 'frozen', ySplit: 4 }] });
-  setWidths(ws, [8, 30, 16, 15, 13, 14, 16, 15, 13]);
+  setWidths(ws, [6, 30, 22, 16, 10, 14, 12, 12, 15, 14, 13]);
 
-  titleRow(ws, 'Company-wise Invoice Register — CA Audit', data.subtitle);
+  titleRow(ws, 'Company-wise Invoice Register — CA Audit', data.subtitle, 11);
 
   const meta = ws.addRow([]);
   meta.getCell(1).value = 'Period';
@@ -124,7 +124,7 @@ function addSummarySheet(wb, data) {
   meta.eachCell((cell) => { cell.font = { size: 10, color: { argb: MUTED } }; });
 
   const header = ws.addRow([
-    'Sr', 'Company', 'Invoices', 'Taxable Value', 'Discount', 'GST', 'Total Billed', 'Received', 'Balance',
+    'Sr', 'Company', 'GSTIN', 'PAN', 'Invoices', 'Taxable Value', 'Discount', 'GST', 'Total Billed', 'Received', 'Balance',
   ]);
   styleHeader(header);
 
@@ -132,24 +132,25 @@ function addSummarySheet(wb, data) {
   data.companies.forEach((c, idx) => {
     const t = c.totals;
     const row = ws.addRow([
-      ++sr, c.name, t.invoices, t.taxable, t.discount, t.tax, t.total, t.received, t.balance,
+      ++sr, c.name, c.gstin || 'Not recorded', c.pan || 'Not recorded',
+      t.invoices, t.taxable, t.discount, t.tax, t.total, t.received, t.balance,
     ]);
-    styleDataRow(row, idx, [4, 5, 6, 7, 8, 9]);
-    row.getCell(3).alignment = { horizontal: 'center' };
+    styleDataRow(row, idx, [6, 7, 8, 9, 10, 11]);
+    row.getCell(5).alignment = { horizontal: 'center' };
   });
 
   const gt = data.totals;
-  const total = ws.addRow([null, 'TOTAL', gt.invoices, gt.taxable, gt.discount, gt.tax, gt.total, gt.received, gt.balance]);
-  styleTotalRow(total, 9);
-  [4, 5, 6, 7, 8, 9].forEach((c) => {
+  const total = ws.addRow([null, 'TOTAL', null, null, gt.invoices, gt.taxable, gt.discount, gt.tax, gt.total, gt.received, gt.balance]);
+  styleTotalRow(total, 11);
+  [6, 7, 8, 9, 10, 11].forEach((c) => {
     total.getCell(c).numFmt = INR_FMT;
     total.getCell(c).alignment = { horizontal: 'right' };
   });
-  total.getCell(3).alignment = { horizontal: 'center' };
+  total.getCell(5).alignment = { horizontal: 'center' };
 
   ws.addRow([]);
-  const note = ws.addRow(['Note: Figures are based on receipts issued in the selected period. Payment details are listed on the Payment Register sheet; item-level details are on Invoice Items.']);
-  ws.mergeCells(note.number, 1, note.number, 9);
+  const note = ws.addRow(['Note: Figures are based on receipts issued in the selected period. Payment details are listed company-wise on the Payment Register sheet; item-level details are on Invoice Items.']);
+  ws.mergeCells(note.number, 1, note.number, 11);
   note.getCell(1).font = { italic: true, size: 9, color: { argb: MUTED } };
   note.getCell(1).alignment = { wrapText: true, vertical: 'top' };
   ws.getRow(note.number).height = 28;
@@ -172,7 +173,7 @@ function addCompanySheet(wb, company, usedNames) {
     company.gstin ? `GSTIN: ${company.gstin}` : null,
     company.address || null,
   ].filter(Boolean).join(' · ');
-  titleRow(ws, company.name, [details, `Period: ${company.periodLabel}`].filter(Boolean).join('  |  '));
+  titleRow(ws, company.name, [details, `Period: ${company.periodLabel}`].filter(Boolean).join('  |  '), 26);
 
   ws.addRow([]);
   const header = ws.addRow([
@@ -235,12 +236,17 @@ function addCompanySheet(wb, company, usedNames) {
 
 function addPaymentSheet(wb, companies) {
   const ws = wb.addWorksheet('Payment Register', {
-    views: [{ state: 'frozen', ySplit: 3, xSplit: 3 }],
+    views: [{ state: 'frozen', ySplit: 4 }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1 },
   });
   setWidths(ws, [6, 30, 20, 15, 26, 14, 10, 64, 30]);
 
-  titleRow(ws, 'Payment Register — one row per invoice, all approved payments combined', '');
+  titleRow(
+    ws,
+    'Payment Register — company-wise, one row per invoice',
+    'Approved payments are combined per invoice; each company has its own section and subtotal.',
+    9,
+  );
 
   ws.addRow([]);
   const header = ws.addRow([
@@ -249,18 +255,51 @@ function addPaymentSheet(wb, companies) {
   ]);
   styleHeader(header);
 
-  let sr = 0;
-  let amountTotal = 0;
-  let paymentCount = 0;
-  let idx = 0;
-  companies.forEach((c) => {
-    c.rows.forEach((r) => {
+  // Prepare one aggregated entry per invoice, then group by company so the
+  // sheet reads as separate company registers with their own subtotals.
+  const sections = companies.map((company) => {
+    const invoices = [];
+    let paymentCount = 0;
+    let amount = 0;
+    company.rows.forEach((r) => {
       const approved = (r.payments || [])
         .filter((p) => String(p.status).toLowerCase() === 'approved')
         .sort((a, b) => paymentDateKey(a).localeCompare(paymentDateKey(b)));
       if (!approved.length) return;
-
       const total = approved.reduce((sum, p) => sum + money(p.amount_paid), 0);
+      paymentCount += approved.length;
+      amount += total;
+      invoices.push({ receipt: r, approved, total });
+    });
+    return { company, invoices, paymentCount, amount };
+  }).filter((section) => section.invoices.length);
+
+  let sr = 0;
+  let amountTotal = 0;
+  let paymentCountTotal = 0;
+
+  sections.forEach(({ company, invoices, paymentCount, amount }) => {
+    const meta = [
+      company.name,
+      company.gstin ? `GSTIN ${company.gstin}` : company.pan ? `PAN ${company.pan}` : null,
+      `${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`,
+      `${paymentCount} payment${paymentCount === 1 ? '' : 's'}`,
+      `Total Paid ₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+    ].filter(Boolean).join('  ·  ');
+
+    const band = ws.addRow([meta]);
+    ws.mergeCells(band.number, 1, band.number, 9);
+    const bandCell = band.getCell(1);
+    bandCell.font = { bold: true, size: 11, color: { argb: NAVY } };
+    bandCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY_LIGHT } };
+    bandCell.alignment = { vertical: 'middle' };
+    bandCell.border = {
+      top: { style: 'thin', color: { argb: BORDER } },
+      bottom: { style: 'thin', color: { argb: BORDER } },
+    };
+    band.height = 22;
+
+    invoices.forEach(({ receipt: r, approved, total }, i) => {
       const history = approved.map((p) => {
         const parts = [
           dateLabel(p.payment_date || p.created_at),
@@ -275,12 +314,9 @@ function addPaymentSheet(wb, companies) {
         .map((p) => [p.account_name, p.bank_name, p.account_number].filter(Boolean).join(' / '))
         .filter(Boolean))].join('; ');
 
-      idx += 1;
-      amountTotal += total;
-      paymentCount += approved.length;
       const row = ws.addRow([
         ++sr,
-        c.name,
+        company.name,
         r.invoice_number,
         dateLabel(r.invoice_date),
         r.customer_name,
@@ -289,21 +325,50 @@ function addPaymentSheet(wb, companies) {
         history,
         banks,
       ]);
-      styleDataRow(row, idx, [6]);
+      styleDataRow(row, i, [6]);
       row.getCell(6).numFmt = INR_FMT;
       row.getCell(7).alignment = { horizontal: 'center', vertical: 'top' };
       row.getCell(8).alignment = { vertical: 'top', wrapText: true };
       row.getCell(9).alignment = { vertical: 'top', wrapText: true };
       row.height = Math.max(18, 15 * approved.length);
     });
+
+    const subtotal = ws.addRow([
+      null,
+      `${company.name} — subtotal`,
+      `${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`,
+      null,
+      `${paymentCount} payment${paymentCount === 1 ? '' : 's'}`,
+      amount,
+    ]);
+    styleTotalRow(subtotal, 9, '');
+    subtotal.getCell(2).font = { bold: true, size: 10, color: { argb: NAVY } };
+    subtotal.getCell(6).numFmt = INR_FMT;
+    subtotal.getCell(6).alignment = { horizontal: 'right' };
+
+    ws.addRow([]);
+    amountTotal += amount;
+    paymentCountTotal += paymentCount;
   });
 
-  const total = ws.addRow([null, 'TOTAL', `${sr} invoice${sr === 1 ? '' : 's'}`, null, `${paymentCount} payment${paymentCount === 1 ? '' : 's'}`, amountTotal]);
+  if (!sections.length) {
+    const empty = ws.addRow(['No approved payments in the selected period.']);
+    ws.mergeCells(empty.number, 1, empty.number, 9);
+    empty.getCell(1).font = { italic: true, size: 10, color: { argb: MUTED } };
+  }
+
+  const total = ws.addRow([
+    null,
+    'TOTAL',
+    `${sr} invoice${sr === 1 ? '' : 's'}`,
+    null,
+    `${paymentCountTotal} payment${paymentCountTotal === 1 ? '' : 's'}`,
+    amountTotal,
+  ]);
   styleTotalRow(total, 9);
   total.getCell(6).numFmt = INR_FMT;
   total.getCell(6).alignment = { horizontal: 'right' };
 
-  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 9 } };
   return ws;
 }
 
@@ -314,7 +379,7 @@ function addItemsSheet(wb, companies) {
   });
   setWidths(ws, [6, 30, 20, 14, 20, 18, 10, 14, 14, 26, 12]);
 
-  titleRow(ws, 'Invoice Items — line-level details', 'Values as recorded on each receipt.');
+  titleRow(ws, 'Invoice Items — line-level details', 'Values as recorded on each receipt.', 11);
 
   ws.addRow([]);
   const header = ws.addRow([

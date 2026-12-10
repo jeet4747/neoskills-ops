@@ -25,6 +25,7 @@ function CompanyCard({ company, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
+      title={company.address || undefined}
       className={`rounded-2xl border p-4 text-left transition ${
         active ? 'border-primary-300 bg-primary-50/60 ring-1 ring-primary-200' : 'border-gray-100 bg-white hover:border-gray-200'
       }`}
@@ -33,10 +34,13 @@ function CompanyCard({ company, active, onClick }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-gray-900">{company.name}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">{num(company.totals.invoices)} invoices</p>
+          <p className="mt-0.5 truncate text-[10px] text-gray-500">
+            {company.gstin ? `GSTIN ${company.gstin}` : company.pan ? `PAN ${company.pan}` : 'GSTIN not recorded'}
+          </p>
         </div>
         <Building2 size={16} className={active ? 'text-primary-600' : 'text-gray-300'} />
       </div>
-      <p className="mt-3 text-lg font-bold text-gray-900">{money(company.totals.total)}</p>
+      <p className="mt-2 text-lg font-bold text-gray-900">{money(company.totals.total)}</p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
         <span className="text-emerald-600">Received {money(company.totals.received)}</span>
         <span className="text-amber-600">Balance {money(company.totals.balance)}</span>
@@ -148,6 +152,30 @@ export default function CompanyAuditReport() {
           />
         ))}
       </div>
+
+      {companies.length > 0 && (
+        <Card>
+          <CardBody className="py-4">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+              <FileText size={13} /> GST &amp; entity details
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {companies.map((c) => (
+                <div key={c.key} className="rounded-xl border border-gray-100 bg-gray-50/60 px-3 py-2">
+                  <p className="truncate text-xs font-semibold text-gray-800">{c.name}</p>
+                  <p className="mt-0.5 text-[11px] text-gray-600">
+                    GSTIN: <span className="font-medium">{c.gstin || 'Not recorded'}</span>
+                  </p>
+                  <p className="text-[11px] text-gray-600">
+                    PAN: <span className="font-medium">{c.pan || 'Not recorded'}</span>
+                  </p>
+                  {c.address && <p className="mt-0.5 text-[10px] leading-snug text-gray-400">{c.address}</p>}
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
