@@ -78,11 +78,11 @@ function Sparkline({ data, color = '#1765E8', width = 66, height = 24 }) {
 }
 
 const KPI_TONES = {
-  brand: { icon: 'bg-brand/10 text-brand', line: '#1765E8' },
-  emerald: { icon: 'bg-emerald-50 text-emerald-600', line: '#10B981' },
-  amber: { icon: 'bg-amber-50 text-amber-600', line: '#F59E0B' },
-  purple: { icon: 'bg-violet-50 text-violet-600', line: '#8B5CF6' },
-  navy: { icon: 'bg-slate-100 text-navy', line: '#071B3A' },
+  brand: { card: 'from-blue-600 to-indigo-600', line: 'rgba(255,255,255,0.85)' },
+  emerald: { card: 'from-emerald-500 to-teal-600', line: 'rgba(255,255,255,0.85)' },
+  amber: { card: 'from-amber-500 to-orange-600', line: 'rgba(255,255,255,0.85)' },
+  purple: { card: 'from-violet-500 to-purple-600', line: 'rgba(255,255,255,0.85)' },
+  navy: { card: 'from-[#0B2A5B] to-[#1D4ED8]', line: 'rgba(255,255,255,0.85)' },
 };
 
 function KpiCard({ icon: Icon, label, value, sub, change, goodWhenUp = true, tone = 'brand', spark, onClick }) {
@@ -92,27 +92,28 @@ function KpiCard({ icon: Icon, label, value, sub, change, goodWhenUp = true, ton
   return (
     <div
       onClick={onClick}
-      className={`relative overflow-hidden rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-200 ${
-        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : ''
+      className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${t.card} p-4 text-white shadow-lg transition-all duration-200 ${
+        onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-xl' : ''
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${t.icon}`}>
+      <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/10" />
+      <div className="relative flex items-start justify-between gap-2">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
           <Icon size={17} />
         </div>
         {change != null && (
-          <span className={`inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-bold ${
-            good ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-500'
+          <span className={`inline-flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-white ${
+            good ? 'bg-white/20' : 'bg-black/20'
           }`}>
             {up ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
             {Math.abs(change)}%
           </span>
         )}
       </div>
-      <p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-      <p className="mt-0.5 text-xl font-bold leading-tight text-ink sm:text-2xl">{value}</p>
-      <div className="mt-1 flex items-end justify-between gap-2">
-        <p className="truncate text-[11px] text-slate-400">{sub}</p>
+      <p className="relative mt-3 text-[10px] font-semibold uppercase tracking-wider text-white/70">{label}</p>
+      <p className="relative mt-0.5 text-xl font-bold leading-tight sm:text-2xl">{value}</p>
+      <div className="relative mt-1 flex items-end justify-between gap-2">
+        <p className="truncate text-[11px] text-white/70">{sub}</p>
         {spark && spark.length > 1 && <Sparkline data={spark} color={t.line} />}
       </div>
     </div>
@@ -406,7 +407,6 @@ export default function Dashboard() {
       tone: 'purple',
       title: `${topPerformer.name} leads the team`,
       text: `${topPerformer.achieved} nomination${topPerformer.achieved === 1 ? '' : 's'} this month · ${fmtINR(topPerformer.revenue)} collected`,
-      onClick: () => navigate(`/salesperson/${topPerformer.id}`),
     });
   }
   if (isManager && Number(summary?.pending_approvals) > 0) {
