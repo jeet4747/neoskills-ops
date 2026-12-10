@@ -21,6 +21,14 @@ function dateLabel(value) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+// ISO day for sorting regardless of whether pg returned a DATE string or a
+// JS Date (payment_date can be null, so created_at is the fallback).
+function paymentDateKey(p) {
+  const value = p.payment_date || p.created_at;
+  if (!value) return '';
+  return (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10);
+}
+
 function sheetName(name, used) {
   const base = text(name || 'Company').replace(/[\\/*?:[\]]/g, ' ').trim() || 'Company';
   let candidate = base.slice(0, 31);
@@ -84,8 +92,7 @@ function styleDataRow(row, index, numCols = []) {
   });
 }
 
-function styleTotalRow(row, span, label = 'TOTAL') {
-  row.getCell(1).value = label;
+function styleTotalRow(row, span, label = 'TOTAL') {  row.getCell(1).value = label;
   for (let c = 1; c <= span; c += 1) {
     const cell = row.getCell(c);
     cell.font = { bold: true, size: 10, color: { argb: INK } };
@@ -231,53 +238,72 @@ function addPaymentSheet(wb, companies) {
     views: [{ state: 'frozen', ySplit: 3, xSplit: 3 }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1 },
   });
-  setWidths(ws, [6, 30, 20, 18, 26, 15, 14, 18, 16, 14, 16, 22, 18, 14, 14]);
+  setWidths(ws, [6, 30, 20, 15, 26, 14, 10, 64, 30]);
 
-  titleRow(ws, 'Payment Register — approved payments linked to invoices in the period', '');
+  titleRow(ws, 'Payment Register — one row per invoice, all approved payments combined', '');
 
   ws.addRow([]);
   const header = ws.addRow([
-    'Sr', 'Company', 'Invoice No', 'Payment Date', 'Customer', 'Amount', 'Mode',
-    'Transaction ID', 'Status', 'Collection Month', 'Bank', 'Account Name',
-    'Account Number', 'IFSC', 'Approved On',
+    'Sr', 'Company', 'Invoice No', 'Invoice Date', 'Customer',
+    'Total Paid', 'Payments', 'Payment History', 'Bank Accounts',
   ]);
   styleHeader(header);
 
   let sr = 0;
   let amountTotal = 0;
+  let paymentCount = 0;
   let idx = 0;
   companies.forEach((c) => {
-    c.payments.filter((p) => String(p.status).toLowerCase() === 'approved').forEach((p) => {
+    c.rows.forEach((r) => {
+      const approved = (r.payments || [])
+        .filter((p) => String(p.status).toLowerCase() === 'approved')
+        .sort((a, b) => paymentDateKey(a).localeCompare(paymentDateKey(b)));
+      if (!approved.length) return;
+
+      const total = approved.reduce((sum, p) => sum + money(p.amount_paid), 0);
+      const history = approved.map((p) => {
+        const parts = [
+          dateLabel(p.payment_date || p.created_at),
+          `₹${Number(p.amount_paid || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+          p.payment_mode || '—',
+        ];
+        if (p.transaction_id) parts.push(`Txn ${p.transaction_id}`);
+        if (p.collection_month) parts.push(p.collection_month);
+        return parts.join(' · ');
+      }).join('\n');
+      const banks = [...new Set(approved
+        .map((p) => [p.account_name, p.bank_name, p.account_number].filter(Boolean).join(' / '))
+        .filter(Boolean))].join('; ');
+
       idx += 1;
-      amountTotal += money(p.amount_paid);
+      amountTotal += total;
+      paymentCount += approved.length;
       const row = ws.addRow([
         ++sr,
         c.name,
-        p.invoice_number,
-        p.payment_date ? dateLabel(p.payment_date) : dateLabel(p.created_at),
-        p.customer_name,
-        money(p.amount_paid),
-        p.payment_mode,
-        p.transaction_id,
-        p.status,
-        p.collection_month,
-        p.bank_name,
-        p.account_name,
-        p.account_number,
-        p.ifsc,
-        p.approved_at ? new Date(p.approved_at) : '',
+        r.invoice_number,
+        dateLabel(r.invoice_date),
+        r.customer_name,
+        total,
+        approved.length,
+        history,
+        banks,
       ]);
       styleDataRow(row, idx, [6]);
-      row.getCell(15).numFmt = 'dd-mmm-yyyy hh:mm';
+      row.getCell(6).numFmt = INR_FMT;
+      row.getCell(7).alignment = { horizontal: 'center', vertical: 'top' };
+      row.getCell(8).alignment = { vertical: 'top', wrapText: true };
+      row.getCell(9).alignment = { vertical: 'top', wrapText: true };
+      row.height = Math.max(18, 15 * approved.length);
     });
   });
 
-  const total = ws.addRow([null, 'TOTAL', `${sr} payment${sr === 1 ? '' : 's'}`, null, null, amountTotal]);
-  styleTotalRow(total, 15);
+  const total = ws.addRow([null, 'TOTAL', `${sr} invoice${sr === 1 ? '' : 's'}`, null, `${paymentCount} payment${paymentCount === 1 ? '' : 's'}`, amountTotal]);
+  styleTotalRow(total, 9);
   total.getCell(6).numFmt = INR_FMT;
   total.getCell(6).alignment = { horizontal: 'right' };
 
-  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 15 } };
+  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 9 } };
   return ws;
 }
 
