@@ -51,11 +51,12 @@ function CompanyCard({ company, active, onClick }) {
 
 function GstCard({ gst, active, onClick }) {
   if (!gst) return null;
+  const bank = gst.bank;
   return (
     <button
       type="button"
       onClick={onClick}
-      title={gst.address || undefined}
+      title={bank ? `${bank.account_name} · ${bank.account_number}` : gst.address || undefined}
       className={`rounded-2xl border p-4 text-left transition ${
         active ? 'border-primary-300 bg-primary-50/60 ring-1 ring-primary-200' : 'border-gray-100 bg-white hover:border-gray-200'
       }`}
@@ -63,15 +64,19 @@ function GstCard({ gst, active, onClick }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-gray-900">GST — {gst.entity_name}</p>
-          <p className="mt-0.5 text-[11px] text-gray-400">{num(gst.totals.invoices)} GST invoices</p>
-          <p className="mt-0.5 truncate text-[10px] text-gray-500">GSTIN {gst.gstin || 'Not recorded'}</p>
+          <p className="mt-0.5 text-[11px] text-gray-400">
+            {num(gst.totals.invoices)} invoices · {num(gst.totals.payments)} payments
+          </p>
+          <p className="mt-0.5 truncate text-[10px] text-gray-500">
+            {bank?.account_number || 'GST-ACCT'} · GSTIN {gst.gstin || 'Not recorded'}
+          </p>
         </div>
         <FileText size={16} className={active ? 'text-primary-600' : 'text-gray-300'} />
       </div>
       <p className="mt-2 text-lg font-bold text-gray-900">{money(gst.totals.total)}</p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
-        <span className="text-emerald-600">Received {money(gst.totals.received)}</span>
-        <span className="text-amber-600">Balance {money(gst.totals.balance)}</span>
+        <span className="text-emerald-600">Collected {money(gst.totals.received)}</span>
+        <span className="text-gray-400">All companies</span>
       </div>
     </button>
   );
@@ -84,11 +89,13 @@ function GstRegister({ gst, rows, totals }) {
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100">
           <FileText size={28} className="text-gray-300" />
         </div>
-        <h3 className="mb-1 text-sm font-medium text-gray-500">No GST invoices in this period</h3>
-        <p className="text-xs text-gray-400">Change the date range or clear the search to see GST invoices.</p>
+        <h3 className="mb-1 text-sm font-medium text-gray-500">No GST bank collections in this period</h3>
+        <p className="text-xs text-gray-400">Change the date range or clear the search to see payments collected into the GST account.</p>
       </div>
     );
   }
+
+  const bank = gst?.bank;
 
   return (
     <>
@@ -96,38 +103,41 @@ function GstRegister({ gst, rows, totals }) {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-white">
             <tr className="border-b border-gray-100">
-              <th className={headCls}>Invoice</th>
               <th className={headCls}>Date</th>
+              <th className={headCls}>Receipt</th>
               <th className={headCls}>Customer</th>
-              <th className={`${headCls} text-right`}>Taxable</th>
-              <th className={`${headCls} text-right`}>GST</th>
-              <th className={`${headCls} text-right`}>Total</th>
-              <th className={`${headCls} text-right`}>Received</th>
-              <th className={`${headCls} text-right`}>Balance</th>
+              <th className={headCls}>Course</th>
+              <th className={headCls}>Company</th>
+              <th className={`${headCls} text-right`}>Payments</th>
+              <th className={`${headCls} text-right`}>Collected</th>
               <th className={headCls}>Status</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className="border-b border-gray-50 text-gray-700">
-                <td className={cellCls}>
-                  <span className="font-medium text-gray-900">{r.invoice_number}</span>
-                  {r.company && <span className="mt-0.5 block text-[10px] uppercase tracking-wide text-gray-400">{r.company}</span>}
-                </td>
                 <td className={cellCls}>{dateLabel(r.invoice_date)}</td>
-                <td className={`${cellCls} font-medium text-gray-900`}>{r.customer_name || '-'}</td>
-                <td className={`${cellCls} text-right tabular-nums`}>{money(r.subtotal)}</td>
-                <td className={`${cellCls} text-right tabular-nums`}>{money(r.tax_amount)}</td>
-                <td className={`${cellCls} text-right font-semibold tabular-nums text-gray-900`}>{money(r.total_amount)}</td>
-                <td className={`${cellCls} text-right tabular-nums text-emerald-600`}>{money(r.received_amount)}</td>
-                <td className={`${cellCls} text-right font-semibold tabular-nums ${r.balance_amount > 0 ? 'text-amber-600' : 'text-gray-400'}`}>
-                  {money(r.balance_amount)}
-                </td>
                 <td className={cellCls}>
-                  <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                    r.status === 'paid' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
-                  }`}>
-                    {r.status || '-'}
+                  {r.invoice_number ? (
+                    <span className="font-medium text-gray-900">{r.invoice_number}</span>
+                  ) : (
+                    <span className="text-xs italic text-gray-400">No receipt</span>
+                  )}
+                </td>
+                <td className={`${cellCls} font-medium text-gray-900`}>{r.customer_name || '-'}</td>
+                <td className={cellCls}>{r.course_name || '-'}</td>
+                <td className={cellCls}>
+                  {r.company_name ? (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{r.company_name}</span>
+                  ) : (
+                    <span className="text-gray-300">—</span>
+                  )}
+                </td>
+                <td className={`${cellCls} text-right tabular-nums`}>{num(r.payment_count)}</td>
+                <td className={`${cellCls} text-right font-semibold tabular-nums text-gray-900`}>{money(r.received_amount)}</td>
+                <td className={cellCls}>
+                  <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600">
+                    {r.status}
                   </span>
                 </td>
               </tr>
@@ -135,19 +145,21 @@ function GstRegister({ gst, rows, totals }) {
           </tbody>
           <tfoot className="sticky bottom-0 bg-white">
             <tr className="border-t-2 border-gray-200 text-xs font-semibold text-gray-900">
-              <td className="px-3 py-3" colSpan={3}>{num(totals.invoices)} GST invoices</td>
-              <td className="px-3 py-3 text-right tabular-nums">{money(totals.taxable)}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{money(totals.tax)}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{money(totals.total)}</td>
-              <td className="px-3 py-3 text-right tabular-nums text-emerald-600">{money(totals.received)}</td>
-              <td className="px-3 py-3 text-right tabular-nums text-amber-600">{money(totals.balance)}</td>
+              <td className="px-3 py-3" colSpan={5}>
+                {num(totals.invoices)} invoices · {num(totals.payments)} payments
+              </td>
+              <td className="px-3 py-3 text-right tabular-nums">{num(totals.payments)}</td>
+              <td className="px-3 py-3 text-right tabular-nums text-emerald-600">{money(totals.total)}</td>
               <td />
             </tr>
           </tfoot>
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-[11px] text-gray-400">
-        <span>GST invoices from the GST Invoices module, filtered by the selected period.</span>
+        <span>
+          Approved payments collected into {bank?.account_name || 'GST Neoskills GST'}
+          {bank?.account_number ? ` (${bank.account_number})` : ''}, across all companies.
+        </span>
         <span>GSTIN {gst?.gstin || '—'} · SAC {gst?.sac || '—'}</span>
       </div>
     </>
@@ -213,18 +225,17 @@ export default function CompanyAuditReport() {
       !q
       || r.invoice_number?.toLowerCase().includes(q)
       || r.customer_name?.toLowerCase().includes(q)
-      || r.company?.toLowerCase().includes(q)
+      || r.course_name?.toLowerCase().includes(q)
+      || r.company_name?.toLowerCase().includes(q)
     );
   }, [gstForFilter, search]);
 
   const gstTotals = useMemo(() => gstRows.reduce((acc, r) => ({
     invoices: acc.invoices + 1,
-    taxable: acc.taxable + r.subtotal,
-    tax: acc.tax + r.tax_amount,
+    payments: acc.payments + r.payment_count,
     total: acc.total + r.total_amount,
     received: acc.received + r.received_amount,
-    balance: acc.balance + r.balance_amount,
-  }), { invoices: 0, taxable: 0, tax: 0, total: 0, received: 0, balance: 0 }), [gstRows]);
+  }), { invoices: 0, payments: 0, total: 0, received: 0 }), [gstRows]);
 
   async function exportWorkbook() {
     setExporting(true);
@@ -287,7 +298,7 @@ export default function CompanyAuditReport() {
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold text-gray-900">
-              {activeCompany === 'gst' ? 'GST Invoice Register' : 'Company-wise Invoice Register'}
+              {activeCompany === 'gst' ? 'GST Bank Register' : 'Company-wise Invoice Register'}
             </h3>
             <p className="mt-0.5 text-xs text-gray-400">
               {data?.periodLabel || 'All time'}

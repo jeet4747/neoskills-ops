@@ -4287,21 +4287,21 @@ async function loadCompanyAudit({ from, to }) {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
-  // GST invoices are a separate register from receipts, so they get their own
-  // date bounds (based on the invoice date in IST).
+  // GST bank ledger: approved payments collected into the dedicated GST bank
+  // account (GST-ACCT) across every company. Date bounds use the payment date.
   const gstConditions = [];
   const gstParams = [];
   if (from) {
     gstParams.push(from);
-    gstConditions.push(`(i.invoice_date AT TIME ZONE 'Asia/Kolkata')::date >= $${gstParams.length}`);
+    gstConditions.push(`COALESCE(p.payment_date, p.created_at::date) >= $${gstParams.length}`);
   }
   if (to) {
     gstParams.push(to);
-    gstConditions.push(`(i.invoice_date AT TIME ZONE 'Asia/Kolkata')::date <= $${gstParams.length}`);
+    gstConditions.push(`COALESCE(p.payment_date, p.created_at::date) <= $${gstParams.length}`);
   }
   const gstWhere = gstConditions.length ? `AND ${gstConditions.join(' AND ')}` : '';
 
-  const [receiptsRes, settingsRes, gstInvoicesRes] = await Promise.all([
+  const [receiptsRes, settingsRes, gstPaymentsRes, gstBankRes] = await Promise.all([
     query(
       `SELECT r.id, r.receipt_number, r.prefix, r.sequence, r.company,
               ${auditDate}::text AS invoice_date,
@@ -4330,14 +4330,36 @@ async function loadCompanyAudit({ from, to }) {
     ),
     query('SELECT entity_name, gstin, pan, address, sac FROM gst_settings WHERE id = 1').catch(() => ({ rows: [] })),
     query(
-      `SELECT i.id, i.invoice_number,
-              to_char(i.invoice_date AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS invoice_date,
-              i.student_name, i.company, i.subtotal, i.cgst, i.sgst, i.igst,
-              i.total_amount, i.status
-       FROM gst_invoices i
-       WHERE i.doc_type = 'invoice' ${gstWhere}
-       ORDER BY i.invoice_date, i.id`,
+      `SELECT e.id AS enrollment_id,
+              COALESCE(NULLIF(s.name, ''), r.student_name, '') AS customer_name,
+              COALESCE(NULLIF(e.course_name, ''), r.course_name, '') AS course_name,
+              COALESCE(r.company, '') AS company,
+              COALESCE(r.receipt_number, '') AS receipt_number,
+              COUNT(p.id)::int AS payment_count,
+              SUM(p.amount_paid) AS amount_paid,
+              string_agg(DISTINCT COALESCE(NULLIF(p.payment_mode, ''), 'Not recorded'), ', ') AS payment_mode,
+              to_char(MAX(COALESCE(p.payment_date, p.created_at::date)), 'YYYY-MM-DD') AS last_payment_date
+       FROM payments p
+       JOIN bank_accounts ba ON ba.id = p.bank_account_id
+       LEFT JOIN enrollments e ON e.id = p.enrollment_id
+       LEFT JOIN students s ON s.id = e.student_id
+       LEFT JOIN LATERAL (
+         SELECT rr.receipt_number, rr.company, rr.course_name, rr.student_name
+         FROM receipts rr
+         WHERE rr.enrollment_id = p.enrollment_id
+         ORDER BY rr.id DESC
+         LIMIT 1
+       ) r ON true
+       WHERE p.status = 'approved' AND ba.account_number = 'GST-ACCT' ${gstWhere}
+       GROUP BY e.id, s.name, r.student_name, e.course_name, r.course_name, r.company, r.receipt_number
+       ORDER BY last_payment_date DESC, customer_name`,
       gstParams
+    ).catch(() => ({ rows: [] })),
+    query(
+      `SELECT id, account_name, account_number, bank_name
+       FROM bank_accounts
+       WHERE account_number = 'GST-ACCT'
+       ORDER BY id LIMIT 1`
     ).catch(() => ({ rows: [] })),
   ]);
 
@@ -4457,36 +4479,41 @@ async function loadCompanyAudit({ from, to }) {
     balance: acc.balance + c.totals.balance,
   }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
 
-  const gstRows = gstInvoicesRes.rows.map((r) => {
-    const total = Number(r.total_amount) || 0;
-    const paid = String(r.status || '').toLowerCase() === 'paid';
-    const tax = (Number(r.cgst) || 0) + (Number(r.sgst) || 0) + (Number(r.igst) || 0);
+  const gstBank = gstBankRes.rows[0] || null;
+  const gstBankCompany = gstBank
+    ? companies.find((c) => c.name.toLowerCase().startsWith(String(gstBank.bank_name || '').toLowerCase()))?.name
+      || gstBank.bank_name
+      || ''
+    : '';
+
+  const gstRows = gstPaymentsRes.rows.map((r) => {
+    const amount = Number(r.amount_paid) || 0;
+    const companyName = companies.find((c) => c.key === r.company)?.name
+      || r.company
+      || gstBankCompany;
     return {
-      id: r.id,
-      invoice_number: r.invoice_number || '',
-      invoice_date: r.invoice_date || '',
-      customer_name: r.student_name || r.company || '',
+      id: r.enrollment_id,
+      invoice_number: r.receipt_number || '',
+      invoice_date: r.last_payment_date || '',
+      customer_name: r.customer_name || '',
+      course_name: r.course_name || '',
       company: r.company || '',
-      subtotal: Number(r.subtotal) || 0,
-      cgst: Number(r.cgst) || 0,
-      sgst: Number(r.sgst) || 0,
-      igst: Number(r.igst) || 0,
-      tax_amount: tax,
-      total_amount: total,
-      received_amount: paid ? total : 0,
-      balance_amount: paid ? 0 : total,
-      status: r.status || '',
+      company_name: companyName,
+      payment_count: Number(r.payment_count) || 0,
+      payment_mode: r.payment_mode || '',
+      total_amount: amount,
+      received_amount: amount,
+      balance_amount: 0,
+      status: 'approved',
     };
   });
 
   const gstTotals = gstRows.reduce((acc, r) => ({
     invoices: acc.invoices + 1,
-    taxable: acc.taxable + r.subtotal,
-    tax: acc.tax + r.tax_amount,
+    payments: acc.payments + r.payment_count,
     total: acc.total + r.total_amount,
     received: acc.received + r.received_amount,
-    balance: acc.balance + r.balance_amount,
-  }), { invoices: 0, taxable: 0, tax: 0, total: 0, received: 0, balance: 0 });
+  }), { invoices: 0, payments: 0, total: 0, received: 0 });
 
   const gst = {
     entity_name: gstSettings?.entity_name || 'Neoskills',
@@ -4494,6 +4521,7 @@ async function loadCompanyAudit({ from, to }) {
     pan: gstSettings?.pan || '',
     address: gstSettings?.address || '',
     sac: gstSettings?.sac || '',
+    bank: gstBank,
     invoices: gstRows,
     totals: gstTotals,
   };
