@@ -2172,19 +2172,49 @@ app.get('/api/receipts', auth(['admin', 'manager', 'ops']), async (req, res) => 
     const offset = (parseInt(page) - 1) * parseInt(limit);
     const conditions = [];
     const params = [];
+    const receiptDate = `COALESCE(CASE WHEN r.receipt_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN substring(r.receipt_date from 1 for 10)::date END, r.created_at::date)`;
     if (search) {
       conditions.push(`(r.receipt_number ILIKE $${params.length + 1} OR r.student_name ILIKE $${params.length + 1} OR r.course_name ILIKE $${params.length + 1})`);
       params.push(`%${search}%`);
     }
     if (req.query.month && /^\d{4}-\d{2}$/.test(req.query.month)) {
-      conditions.push(`to_char(r.created_at, 'YYYY-MM') = $${params.length + 1}`);
+      conditions.push(`to_char(${receiptDate}, 'YYYY-MM') = $${params.length + 1}`);
       params.push(req.query.month);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '')) {
+      conditions.push(`${receiptDate} >= $${params.length + 1}`);
+      params.push(req.query.from);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '')) {
+      conditions.push(`${receiptDate} <= $${params.length + 1}`);
+      params.push(req.query.to);
     }
     if (req.user.role === 'ops') {
       conditions.push(`r.created_by NOT IN (SELECT id FROM users WHERE role = 'admin')`);
     }
+    // Company cards always show every company for the active search/date filters,
+    // so keep a copy of the filters before narrowing to one company.
+    const summaryConditions = [...conditions];
+    const summaryParams = [...params];
+    if (req.query.company) {
+      conditions.push(`r.company = $${params.length + 1}`);
+      params.push(req.query.company);
+    }
     let where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+    const summaryWhere = summaryConditions.length ? 'WHERE ' + summaryConditions.join(' AND ') : '';
     const countRes = await query(`SELECT COUNT(*) as count FROM receipts r ${where}`, params);
+    const summaryRes = await query(
+      `SELECT r.company,
+              COUNT(*)::int AS invoices,
+              COALESCE(SUM(r.total_amount), 0) AS total_amount,
+              COALESCE(SUM(r.received_amount), 0) AS received_amount,
+              COALESCE(SUM(r.balance_amount), 0) AS balance_amount
+       FROM receipts r
+       ${summaryWhere}
+       GROUP BY r.company
+       ORDER BY total_amount DESC`,
+      summaryParams
+    );
     const result = await query(
       `SELECT r.*, u.name as created_by_name, e.total_amount as enrollment_total
        FROM receipts r
@@ -2195,7 +2225,19 @@ app.get('/api/receipts', auth(['admin', 'manager', 'ops']), async (req, res) => 
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, parseInt(limit), offset]
     );
-    res.json({ receipts: result.rows, total: parseInt(countRes.rows[0].count), page: parseInt(page), limit: parseInt(limit) });
+    res.json({
+      receipts: result.rows,
+      total: parseInt(countRes.rows[0].count),
+      page: parseInt(page),
+      limit: parseInt(limit),
+      summary: summaryRes.rows.map((r) => ({
+        company: r.company,
+        invoices: Number(r.invoices) || 0,
+        total_amount: Number(r.total_amount) || 0,
+        received_amount: Number(r.received_amount) || 0,
+        balance_amount: Number(r.balance_amount) || 0,
+      })),
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -4480,40 +4522,48 @@ async function loadCompanyAudit({ from, to }) {
   }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
 
   const gstBank = gstBankRes.rows[0] || null;
-  const gstBankCompany = gstBank
-    ? companies.find((c) => c.name.toLowerCase().startsWith(String(gstBank.bank_name || '').toLowerCase()))?.name
-      || gstBank.bank_name
-      || ''
-    : '';
+  const gstBankCompanyEntry = companies.find((c) => c.name.toLowerCase().startsWith(String(gstBank?.bank_name || '').toLowerCase()));
 
-  const gstRows = gstPaymentsRes.rows.map((r) => {
+  const gstCompanyMap = new Map();
+  const gstTotals = { invoices: 0, payments: 0, total: 0, received: 0 };
+  for (const r of gstPaymentsRes.rows) {
     const amount = Number(r.amount_paid) || 0;
-    const companyName = companies.find((c) => c.key === r.company)?.name
-      || r.company
-      || gstBankCompany;
-    return {
-      id: r.enrollment_id,
-      invoice_number: r.receipt_number || '',
-      invoice_date: r.last_payment_date || '',
-      customer_name: r.customer_name || '',
-      course_name: r.course_name || '',
-      company: r.company || '',
-      company_name: companyName,
-      payment_count: Number(r.payment_count) || 0,
-      payment_mode: r.payment_mode || '',
-      total_amount: amount,
-      received_amount: amount,
-      balance_amount: 0,
-      status: 'approved',
+    const paymentCount = Number(r.payment_count) || 0;
+    const companyKey = r.company || gstBankCompanyEntry?.key || '';
+    const companyName = companies.find((c) => c.key === companyKey)?.name
+      || gstBankCompanyEntry?.name
+      || gstBank?.bank_name
+      || 'Unassigned';
+    const mapKey = companyKey || '__unassigned';
+    const entry = gstCompanyMap.get(mapKey) || {
+      key: companyKey,
+      name: companyName,
+      invoices: 0,
+      payments: 0,
+      collected: 0,
     };
-  });
+    entry.invoices += 1;
+    entry.payments += paymentCount;
+    entry.collected += amount;
+    gstCompanyMap.set(mapKey, entry);
+    gstTotals.invoices += 1;
+    gstTotals.payments += paymentCount;
+    gstTotals.total += amount;
+    gstTotals.received += amount;
+  }
 
-  const gstTotals = gstRows.reduce((acc, r) => ({
-    invoices: acc.invoices + 1,
-    payments: acc.payments + r.payment_count,
-    total: acc.total + r.total_amount,
-    received: acc.received + r.received_amount,
-  }), { invoices: 0, payments: 0, total: 0, received: 0 });
+  // Keep every company visible, even when it has no GST-bank collections yet.
+  for (const c of companies) {
+    if (!gstCompanyMap.has(c.key)) {
+      gstCompanyMap.set(c.key, { key: c.key, name: c.name, invoices: 0, payments: 0, collected: 0 });
+    }
+  }
+
+  const gstByCompany = [...gstCompanyMap.values()].sort((a, b) => {
+    const ai = AUDIT_COMPANY_ORDER.indexOf(a.key);
+    const bi = AUDIT_COMPANY_ORDER.indexOf(b.key);
+    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+  });
 
   const gst = {
     entity_name: gstSettings?.entity_name || 'Neoskills',
@@ -4522,7 +4572,7 @@ async function loadCompanyAudit({ from, to }) {
     address: gstSettings?.address || '',
     sac: gstSettings?.sac || '',
     bank: gstBank,
-    invoices: gstRows,
+    byCompany: gstByCompany,
     totals: gstTotals,
   };
 
