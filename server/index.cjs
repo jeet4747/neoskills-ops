@@ -4425,7 +4425,15 @@ async function loadCompanyAudit({ from, to }) {
     paymentRows = payRes.rows;
   }
   const paymentsByReceipt = new Map();
+  // A payment belongs to its enrollment, not to every receipt of that enrollment.
+  // Attach each payment to the newest receipt only so it can never be counted
+  // twice in the company registers if an enrollment ends up with two invoices.
+  const paymentReceiptChoice = new Map();
   for (const p of paymentRows) {
+    const current = paymentReceiptChoice.get(p.id);
+    if (!current || p.receipt_id > current.receipt_id) paymentReceiptChoice.set(p.id, p);
+  }
+  for (const p of paymentReceiptChoice.values()) {
     if (!paymentsByReceipt.has(p.receipt_id)) paymentsByReceipt.set(p.receipt_id, []);
     paymentsByReceipt.get(p.receipt_id).push({
       id: p.id,
@@ -4522,19 +4530,19 @@ async function loadCompanyAudit({ from, to }) {
   }), { invoices: 0, taxable: 0, discount: 0, tax: 0, total: 0, received: 0, balance: 0 });
 
   const gstBank = gstBankRes.rows[0] || null;
-  const gstBankCompanyEntry = companies.find((c) => c.name.toLowerCase().startsWith(String(gstBank?.bank_name || '').toLowerCase()));
 
   const gstCompanyMap = new Map();
   const gstTotals = { invoices: 0, payments: 0, total: 0, received: 0 };
   for (const r of gstPaymentsRes.rows) {
     const amount = Number(r.amount_paid) || 0;
     const paymentCount = Number(r.payment_count) || 0;
-    const companyKey = r.company || gstBankCompanyEntry?.key || '';
+    // Attribute a GST-bank collection to the company of its invoice. Payments
+    // without an invoice stay in their own bucket: they must never be defaulted
+    // into a company, otherwise that company's GST figure is overstated.
+    const companyKey = companies.some((c) => c.key === r.company) ? r.company : '';
     const companyName = companies.find((c) => c.key === companyKey)?.name
-      || gstBankCompanyEntry?.name
-      || gstBank?.bank_name
-      || 'Unassigned';
-    const mapKey = companyKey || '__unassigned';
+      || 'Not linked to an invoice';
+    const mapKey = companyKey || '__unallocated';
     const entry = gstCompanyMap.get(mapKey) || {
       key: companyKey,
       name: companyName,
@@ -4560,6 +4568,8 @@ async function loadCompanyAudit({ from, to }) {
   }
 
   const gstByCompany = [...gstCompanyMap.values()].sort((a, b) => {
+    if (!a.key && b.key) return 1;
+    if (a.key && !b.key) return -1;
     const ai = AUDIT_COMPANY_ORDER.indexOf(a.key);
     const bi = AUDIT_COMPANY_ORDER.indexOf(b.key);
     return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);

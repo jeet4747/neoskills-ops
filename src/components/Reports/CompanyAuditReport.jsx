@@ -65,7 +65,7 @@ function GstCard({ gst, active, onClick }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-gray-900">GST — {gst.entity_name}</p>
           <p className="mt-0.5 text-[11px] text-gray-400">
-            {num(gst.totals.invoices)} invoices · {num(gst.totals.payments)} payments
+            {num(gst.totals.invoices)} payers · {num(gst.totals.payments)} payments
           </p>
           <p className="mt-0.5 truncate text-[10px] text-gray-500">
             {bank?.account_number || 'GST-ACCT'} · GSTIN {gst.gstin || 'Not recorded'}
@@ -76,7 +76,7 @@ function GstCard({ gst, active, onClick }) {
       <p className="mt-2 text-lg font-bold text-gray-900">{money(gst.totals.total)}</p>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
         <span className="text-emerald-600">Collected {money(gst.totals.received)}</span>
-        <span className="text-gray-400">All companies</span>
+        <span className="text-gray-400">Separate ledger</span>
       </div>
     </button>
   );
@@ -123,7 +123,7 @@ function GstRegister({ gst }) {
           <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Collections</p>
           <p className="mt-1 text-sm font-semibold text-gray-900">{money(gst.totals.total)}</p>
           <p className="text-[11px] text-gray-500">
-            {num(gst.totals.invoices)} invoices · {num(gst.totals.payments)} payments
+            {num(gst.totals.invoices)} payers · {num(gst.totals.payments)} payments
           </p>
         </div>
       </div>
@@ -132,7 +132,7 @@ function GstRegister({ gst }) {
         <thead>
           <tr className="border-b border-gray-100">
             <th className={headCls}>Company</th>
-            <th className={`${headCls} text-right`}>Invoices</th>
+            <th className={`${headCls} text-right`}>Payers</th>
             <th className={`${headCls} text-right`}>Payments</th>
             <th className={`${headCls} text-right`}>Collected</th>
           </tr>
@@ -151,7 +151,7 @@ function GstRegister({ gst }) {
         </tbody>
         <tfoot>
           <tr className="border-t-2 border-gray-200 text-xs font-semibold text-gray-900">
-            <td className="px-3 py-3">{companies.length} companies</td>
+            <td className="px-3 py-3">Total</td>
             <td className="px-3 py-3 text-right tabular-nums">{num(gst.totals.invoices)}</td>
             <td className="px-3 py-3 text-right tabular-nums">{num(gst.totals.payments)}</td>
             <td className="px-3 py-3 text-right tabular-nums text-emerald-600">{money(gst.totals.total)}</td>
@@ -161,7 +161,8 @@ function GstRegister({ gst }) {
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-[11px] text-gray-400">
         <span>
-          Summary only — receipt-level details are on the Invoices page. Collected into {bank?.account_name || 'GST Neoskills GST'}
+          Summary only — this is the GST bank account ledger and is not added to the company invoice totals above.
+          Collected into {bank?.account_name || 'GST Neoskills GST'}
           {bank?.account_number ? ` (${bank.account_number})` : ''}.
         </span>
         {gst.address && <span className="max-w-xl text-right">{gst.address}</span>}
