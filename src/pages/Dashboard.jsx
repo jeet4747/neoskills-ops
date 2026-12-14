@@ -1,14 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users, Clock, TrendingUp, TrendingDown, AlertCircle, CheckCircle,
   ChevronRight, ChevronDown, Target, Edit3, ListChecks, FileText, Building2,
-  Briefcase, FileSearch, Send, Wallet, Trophy, CalendarDays,
-  ArrowUpRight, ArrowDownRight, PieChart as PieChartIcon,
+  Briefcase, FileSearch, Send, Wallet, CalendarDays,
+  ArrowUpRight, ArrowDownRight,
 } from 'lucide-react';
-import {
-  Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
-} from 'recharts';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { GradientStatsCard } from '../components/ui/StatsCard';
@@ -22,11 +19,6 @@ import { istMonth, istDate } from '../utils/ist';
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Monthly targets close on the 25th, not the calendar month end.
 const TARGET_END_DAY = 25;
-const SOURCE_COLORS = {
-  Online: '#1765E8', Website: '#1765E8', Referral: '#10B981', Reference: '#10B981',
-  Call: '#8B5CF6', 'Walk-in': '#F59E0B', 'Not recorded': '#CBD5E1', Unattributed: '#CBD5E1', Other: '#64748B',
-};
-const SOURCE_PALETTE = ['#1765E8', '#10B981', '#8B5CF6', '#F59E0B', '#0EA5E9', '#EC4899', '#64748B'];
 
 function fmtINR(n) {
   const num = Number(n || 0);
@@ -35,10 +27,6 @@ function fmtINR(n) {
   if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(2)}Cr`;
   if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(2)}L`;
   return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-}
-
-function fmtFullINR(n) {
-  return `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
 
 function pctChange(current, previous) {
@@ -55,12 +43,6 @@ function roleLabel(role) {
   if (role === 'hr') return 'Human Resources';
   if (role === 'tech_support') return 'Tech Support';
   return 'Admin';
-}
-
-function sourceLabel(source) {
-  const key = String(source || '').trim();
-  const map = { Website: 'Online', Reference: 'Referral', Call: 'Call', 'Walk-in': 'Walk-in', 'Not recorded': 'Unattributed' };
-  return map[key] || key || 'Other';
 }
 
 function Sparkline({ data, color = '#1765E8', width = 66, height = 24 }) {
@@ -149,12 +131,10 @@ export default function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [team, setTeam] = useState([]);
   const [trends, setTrends] = useState([]);
-  const [sources, setSources] = useState([]);
   const [recent, setRecent] = useState([]);
   const [pendingList, setPendingList] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [showPending, setShowPending] = useState(false);
-  const [upcoming, setUpcoming] = useState([]);
   const [performerToday, setPerformerToday] = useState(null);
   const [reviewNeeded, setReviewNeeded] = useState(null);
   const [teamSort, setTeamSort] = useState({ key: 'achieved', dir: 'desc' });
@@ -165,7 +145,6 @@ export default function Dashboard() {
   const [targetInput, setTargetInput] = useState('');
 
   const [hrData, setHrData] = useState(null);
-  const upcomingLoaded = useRef(false);
 
   useEffect(() => {
     setSelectedMonth(istMonth());
@@ -193,23 +172,6 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [selectedMonth]);
 
-  // Upcoming activities come from the existing training calendar. They are
-  // always the next real sessions, regardless of the month being analysed.
-  useEffect(() => {
-    if (showHRPanel || upcomingLoaded.current) return;
-    upcomingLoaded.current = true;
-    const today = istDate();
-    api.calendar.list(istMonth())
-      .then((list) => {
-        const next = (list || [])
-          .filter((s) => s.status !== 'canceled' && s.session_date && s.session_date >= today)
-          .sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)))
-          .slice(0, 6);
-        setUpcoming(next);
-      })
-      .catch(() => setUpcoming([]));
-  }, [showHRPanel]);
-
   async function load() {
     setLoading(true);
     try {
@@ -228,18 +190,16 @@ export default function Dashboard() {
         api.dashboard.summary({ month: selectedMonth }),
         api.dashboard.team({ month: selectedMonth }),
         api.dashboard.trends({ month: selectedMonth }),
-        isManager ? api.dashboard.sourceAnalytics({ month: selectedMonth }) : Promise.resolve([]),
         isSales ? api.enrollments.list({}) : Promise.resolve([]),
         api.targets.list({ month: m, year: y }),
         api.dashboard.performerToday(),
         isManager ? api.dashboard.reviewNeeded() : Promise.resolve(null),
       ];
       if (isHR && canSell) promises.push(api.dashboard.hrOverview());
-      const [s, t, tr, src, rec, tgt, performer, review, hrOv] = await Promise.all(promises);
+      const [s, t, tr, rec, tgt, performer, review, hrOv] = await Promise.all(promises);
       setSummary(s);
       setTeam(t);
       setTrends(tr.reverse());
-      setSources(src);
       setRecent(rec);
       setTargets(tgt);
       setPerformerToday(performer);
@@ -299,7 +259,7 @@ export default function Dashboard() {
     ? (summary?.total_enrollments || 0)
     : (summary?.month_total_enrollments || 0);
 
-  // Shared target/team calculations used by targets, table and leaderboard.
+  // Shared target/team calculations used by the targets and performance table.
   const targetMap = {};
   targets.forEach((t) => { targetMap[t.user_id] = t; });
   const teamRows = team.length
@@ -345,7 +305,6 @@ export default function Dashboard() {
   const perDayNeeded = daysLeft > 0 ? Math.ceil(remainingTarget / daysLeft) : null;
   const weeksLeft = daysLeft > 0 ? Math.max(1, Math.ceil(daysLeft / 7)) : 0;
   const perWeekNeeded = weeksLeft > 0 ? Math.ceil(remainingTarget / weeksLeft) : null;
-  const leaderboard = [...teamRows].sort((a, b) => b.achieved - a.achieved || b.revenue - a.revenue);
 
   const sortedTeam = [...teamRows].sort((a, b) => {
     const val = (r) => {
@@ -362,19 +321,6 @@ export default function Dashboard() {
   }
 
   const revenueDelta = pctChange(summary?.total_revenue, summary?.prev_revenue);
-
-  // Business-by-source donut data. Categories come straight from the API.
-  const sourceData = sources
-    .map((s, i) => ({
-      name: sourceLabel(s.source),
-      value: Number(s.amount) || 0,
-      count: Number(s.count) || 0,
-      color: SOURCE_COLORS[sourceLabel(s.source)] || SOURCE_PALETTE[i % SOURCE_PALETTE.length],
-    }))
-    .filter((s) => s.value > 0 || s.count > 0)
-    .sort((a, b) => (a.name === 'Unattributed' ? 1 : 0) - (b.name === 'Unattributed' ? 1 : 0) || b.value - a.value);
-  const sourceTotal = sourceData.reduce((s, d) => s + d.value, 0);
-  const sourceCount = sourceData.reduce((s, d) => s + d.count, 0);
 
   return (
     <div className="space-y-5">
@@ -641,10 +587,9 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* E + G. Team performance and leaderboard */}
+      {/* E. Team performance */}
       {isManager && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-          <Card className="xl:col-span-2">
+        <Card>
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
                 <h3 className="font-semibold text-ink">Team Performance</h3>
@@ -744,65 +689,7 @@ export default function Dashboard() {
                 </tbody>
               </table>
             </div>
-          </Card>
-
-          <Card>
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Trophy size={16} className="text-amber-500" />
-                <h3 className="font-semibold text-ink">Sales Leaderboard</h3>
-              </div>
-              {(user?.role === 'admin' || user?.role === 'manager') && (
-                <button onClick={() => navigate('/team')} className="text-xs font-semibold text-brand transition hover:text-brand/80">
-                  View All
-                </button>
-              )}
-            </div>
-            <div className="space-y-1 p-3">
-              {leaderboard.slice(0, 5).map((r, i) => {
-                const rankTone = i === 0
-                  ? 'bg-amber-50/70 border-amber-100'
-                  : i === 1
-                    ? 'bg-slate-50 border-slate-100'
-                    : i === 2
-                      ? 'bg-orange-50/60 border-orange-100'
-                      : 'border-transparent';
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => navigate(`/salesperson/${r.id}`)}
-                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition hover:bg-slate-50 ${rankTone}`}
-                  >
-                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                      i === 0 ? 'bg-amber-100 text-amber-700' : i === 1 ? 'bg-slate-200 text-slate-600' : i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-slate-50 text-slate-400'
-                    }`}>
-                      {i < 3 ? ['🥇', '🥈', '🥉'][i] : `#${i + 1}`}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-xs font-semibold text-ink">{r.name}</p>
-                        <p className={`text-[11px] font-bold ${r.hasTarget && r.pct >= 100 ? 'text-emerald-600' : 'text-slate-500'}`}>
-                          {r.hasTarget ? `${r.pct}%` : `${r.achieved}`}
-                        </p>
-                      </div>
-                      <div className="mt-1 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className="h-1.5 rounded-full"
-                            style={{ width: `${r.hasTarget ? r.pct : 100}%`, backgroundColor: i === 0 ? '#F59E0B' : '#1765E8' }}
-                          />
-                        </div>
-                        <span className="whitespace-nowrap text-[10px] text-slate-400">{r.achieved} nom.</span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-              {!leaderboard.length && <EmptyState icon={Trophy} title="No leaderboard data" text="Team nominations will appear here." />}
-            </div>
-          </Card>
-        </div>
+        </Card>
       )}
 
       {/* Manager-only daily review shortlist */}
@@ -851,108 +738,6 @@ export default function Dashboard() {
           <PerformerToday data={performerToday} />
         </div>
       )}
-
-      {/* F + I. Business by source + upcoming activities */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-        {isManager && (
-          <Card>
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <PieChartIcon size={16} className="text-brand" />
-                <h3 className="font-semibold text-ink">Business by Source</h3>
-              </div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{currentMonthLabel}</span>
-            </div>
-            <CardBody>
-              {sourceData.length ? (
-                <>
-                  <div className="relative h-48">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={sourceData}
-                          dataKey="value"
-                          nameKey="name"
-                          innerRadius="62%"
-                          outerRadius="88%"
-                          paddingAngle={2}
-                          stroke="none"
-                        >
-                          {sourceData.map((s) => <Cell key={s.name} fill={s.color} />)}
-                        </Pie>
-                        <Tooltip formatter={(value, name) => [fmtFullINR(value), name]} contentStyle={{ borderRadius: 12, border: '1px solid #E2E8F0', fontSize: 12 }} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total business</p>
-                      <p className="text-lg font-bold text-ink">{fmtINR(sourceTotal)}</p>
-                      <p className="text-[10px] text-slate-400">{sourceCount} enrollment{sourceCount === 1 ? '' : 's'}</p>
-                    </div>
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    {sourceData.map((s) => {
-                      const pct = sourceTotal > 0 ? Math.round((s.value / sourceTotal) * 100) : 0;
-                      return (
-                        <div key={s.name} className="flex items-center gap-2 text-xs">
-                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-                          <p className="min-w-0 flex-1 truncate font-medium text-slate-600">{s.name}</p>
-                          <p className="w-9 text-right font-semibold text-slate-500">{pct}%</p>
-                          <p className="w-16 text-right font-bold text-ink">{fmtINR(s.value)}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <EmptyState icon={PieChartIcon} title="No source data" text="Enrollments with a recorded source will appear here." />
-              )}
-            </CardBody>
-          </Card>
-        )}
-
-        <Card className={isManager ? 'xl:col-span-2' : 'xl:col-span-3'}>
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <CalendarDays size={16} className="text-brand" />
-              <h3 className="font-semibold text-ink">Upcoming Activities</h3>
-            </div>
-            <button onClick={() => navigate('/training-calendar')} className="text-xs font-semibold text-brand transition hover:text-brand/80">
-              View calendar
-            </button>
-          </div>
-          <div className="p-2">
-            {upcoming.length ? (
-              <div className="divide-y divide-slate-50">
-                {upcoming.map((s) => {
-                  const d = new Date(s.session_date + 'T00:00:00');
-                  const isToday = s.session_date === todayStr;
-                  return (
-                    <div key={s.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-slate-50">
-                      <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-100 bg-slate-50">
-                        <p className="text-[9px] font-semibold uppercase text-slate-400">{MONTH_LABELS[d.getMonth()]}</p>
-                        <p className="text-sm font-bold leading-none text-ink">{d.getDate()}</p>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-ink">{s.course_name}</p>
-                        <p className="truncate text-[11px] text-slate-400">
-                          {s.batch_name || 'Open session'}{s.timing ? ` · ${s.timing}` : ''}
-                        </p>
-                      </div>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        isToday ? 'bg-emerald-50 text-emerald-600' : 'bg-brand/10 text-brand'
-                      }`}>
-                        {isToday ? 'Today' : 'Upcoming'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState icon={CalendarDays} title="No upcoming activities" text="New sessions from the training calendar will appear here." />
-            )}
-          </div>
-        </Card>
-      </div>
 
       <Modal open={showPending} onClose={() => setShowPending(false)} title={`Pending Collections · ${currentMonthLabel}`} size="xl">
         {pendingLoading ? (
