@@ -78,7 +78,14 @@ export default function DailyReportPrompt({ user }) {
       setOpen(false);
       window.dispatchEvent(new CustomEvent('neoops:daily-report-saved'));
     } catch (err) {
-      alert(err.message || 'Could not save daily report');
+      const msg = err?.message || 'Could not save daily report';
+      if (/unauthori|invalid token|no token|session/i.test(msg)) {
+        alert('Your session expired. Please sign in again and submit your daily update.');
+        try { localStorage.removeItem('token'); } catch {}
+        window.location.href = '/login';
+        return;
+      }
+      alert(msg);
     } finally {
       setBusy(false);
     }
