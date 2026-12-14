@@ -3042,6 +3042,141 @@ app.get('/api/dashboard/team', auth(['admin', 'manager', 'ops', 'sales', 'tech_s
   }
 });
 
+// Today's nomination and call leaders, used by the dashboard's performer card.
+app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT u.id, u.name,
+             COALESCE(en.nominations, 0)::int AS nominations,
+             COALESCE(en.business, 0) AS business,
+             COALESCE(ca.calls, 0)::int AS calls
+      FROM users u
+      LEFT JOIN (
+        SELECT e.sales_user_id AS id,
+               COUNT(*) AS nominations,
+               COALESCE(SUM(e.total_amount), 0) AS business
+        FROM enrollments e
+        WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+        GROUP BY e.sales_user_id
+      ) en ON en.id = u.id
+      LEFT JOIN (
+        SELECT a.user_id AS id, COALESCE(SUM(a.connected_calls), 0) AS calls
+        FROM attendance a
+        WHERE a.date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+        GROUP BY a.user_id
+      ) ca ON ca.id = u.id
+      WHERE (u.role = 'sales' OR u.can_sell = true OR u.role = 'admin')
+        AND u.status = 'active' AND u.removed_at IS NULL
+        AND (COALESCE(en.nominations, 0) > 0 OR COALESCE(ca.calls, 0) > 0)
+      ORDER BY nominations DESC, business DESC, calls DESC, u.name
+    `);
+    const rows = result.rows.map((r) => ({
+      id: r.id,
+      name: String(r.name || '').trim(),
+      nominations: Number(r.nominations) || 0,
+      business: Number(r.business) || 0,
+      calls: Number(r.calls) || 0,
+    }));
+    res.json({
+      date: new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      total_nominations: rows.reduce((s, r) => s + r.nominations, 0),
+      total_business: rows.reduce((s, r) => s + r.business, 0),
+      rows,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Daily shortlist of counsellors who need a management review. Picked from
+// below-team-average calls, nominations and business plus daily inactivity.
+// Restricted to management roles so counsellors never see it.
+app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
+    const m = Number(today.slice(5, 7));
+    const y = Number(today.slice(0, 4));
+    const result = await query(`
+      SELECT u.id, u.name, u.role,
+        (SELECT COUNT(*) FROM enrollments e
+          WHERE e.sales_user_id = u.id AND to_char(e.created_at, 'YYYY-MM') = $1)::int AS deals,
+        (SELECT COALESCE(SUM(p.amount_paid), 0) FROM payments p
+          WHERE p.sales_user_id = u.id AND p.status = 'approved' AND p.collection_month = $1) AS revenue,
+        (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
+          WHERE a.user_id = u.id AND to_char(a.date, 'YYYY-MM') = $1)::int AS calls,
+        (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
+          WHERE a.user_id = u.id AND a.date = $2::date)::int AS calls_today,
+        (SELECT COUNT(*) FROM payments p
+          WHERE p.sales_user_id = u.id AND p.status = 'pending_approval' AND p.collection_month = $1)::int AS pending_approvals,
+        (SELECT COUNT(*) FROM attendance a
+          WHERE a.user_id = u.id AND to_char(a.date, 'YYYY-MM') = $1 AND a.late_login = true)::int AS late_logins,
+        (SELECT t.target_amount FROM sales_targets t
+          WHERE t.user_id = u.id AND t.month = $3 AND t.year = $4 LIMIT 1) AS target
+      FROM users u
+      WHERE (u.role = 'sales' OR u.can_sell = true)
+        AND u.status = 'active' AND u.removed_at IS NULL
+    `, [month, today, m, y]);
+
+    const rows = result.rows.map((r) => ({
+      id: r.id,
+      name: String(r.name || '').trim(),
+      deals: Number(r.deals) || 0,
+      revenue: Number(r.revenue) || 0,
+      calls: Number(r.calls) || 0,
+      calls_today: Number(r.calls_today) || 0,
+      pending_approvals: Number(r.pending_approvals) || 0,
+      late_logins: Number(r.late_logins) || 0,
+      target: r.target == null ? null : Number(r.target),
+    }));
+
+    const average = (key) => (rows.length ? rows.reduce((s, r) => s + r[key], 0) / rows.length : 0);
+    const avgCalls = average('calls');
+    const avgDeals = average('deals');
+    const avgRevenue = average('revenue');
+
+    const gap = (value, avg) => (avg > 0 ? Math.max(-0.5, Math.min(1.5, (avg - value) / avg)) : 0);
+    const money = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+    const scored = rows.map((r) => {
+      const reasons = [];
+      if (r.calls_today === 0) reasons.push('No calls logged today');
+      if (avgCalls > 0 && r.calls < avgCalls) reasons.push(`${r.calls} calls vs team avg ${Math.round(avgCalls)}`);
+      if (avgDeals > 0 && r.deals < avgDeals) reasons.push(`${r.deals} nominations vs avg ${Math.round(avgDeals)}`);
+      if (avgRevenue > 0 && r.revenue < avgRevenue) reasons.push(`Low business ${money(r.revenue)} vs ${money(avgRevenue)}`);
+      if (r.pending_approvals > 0) reasons.push(`${r.pending_approvals} payment approval${r.pending_approvals === 1 ? '' : 's'} pending`);
+      if (r.late_logins >= 3) reasons.push(`${r.late_logins} late logins this month`);
+      if (r.target && r.deals / r.target < 0.5) {
+        reasons.push(`${Math.round((r.deals / r.target) * 100)}% of monthly target`);
+      }
+      if (!reasons.length) reasons.push('Below team average on activity');
+
+      const score = gap(r.calls, avgCalls) * 0.35
+        + gap(r.deals, avgDeals) * 0.35
+        + gap(r.revenue, avgRevenue) * 0.30
+        + (r.calls_today === 0 ? 0.12 : 0)
+        + (r.deals === 0 ? 0.10 : 0)
+        + (r.late_logins >= 3 ? 0.05 : 0)
+        + (r.pending_approvals >= 3 ? 0.05 : 0);
+
+      return { ...r, reasons: reasons.slice(0, 4), score };
+    }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+
+    res.json({
+      date: today,
+      month,
+      averages: {
+        calls: Math.round(avgCalls),
+        deals: Math.round(avgDeals),
+        revenue: Math.round(avgRevenue),
+      },
+      rows: scored.slice(0, 4),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.get('/api/dashboard/trends', auth(), async (req, res) => {
   try {
     const role = req.user.role;

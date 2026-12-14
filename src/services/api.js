@@ -65,6 +65,8 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/dashboard/pending-collections${q ? `?${q}` : ''}`);
     },
+    performerToday: () => request('/dashboard/performer-today'),
+    reviewNeeded: () => request('/dashboard/review-needed'),
     hrOverview: () => request('/dashboard/hr-overview'),
   },
   targets: {

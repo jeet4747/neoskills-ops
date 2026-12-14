@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   Users, Clock, TrendingUp, TrendingDown, AlertCircle, CheckCircle,
   ChevronRight, ChevronDown, Target, Edit3, ListChecks, FileText, Building2,
-  Briefcase, FileSearch, Send, Wallet, Sparkles, Trophy, CalendarDays,
-  ArrowUpRight, ArrowDownRight, Crown, PieChart as PieChartIcon,
+  Briefcase, FileSearch, Send, Wallet, Trophy, CalendarDays,
+  ArrowUpRight, ArrowDownRight, PieChart as PieChartIcon,
 } from 'lucide-react';
 import {
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
@@ -15,6 +15,8 @@ import { GradientStatsCard } from '../components/ui/StatsCard';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import PunchButton from '../components/Attendance/PunchButton';
+import PerformerToday from '../components/Dashboard/PerformerToday';
+import ReviewNeeded from '../components/Dashboard/ReviewNeeded';
 import { istMonth, istDate } from '../utils/ist';
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -153,6 +155,8 @@ export default function Dashboard() {
   const [pendingLoading, setPendingLoading] = useState(false);
   const [showPending, setShowPending] = useState(false);
   const [upcoming, setUpcoming] = useState([]);
+  const [performerToday, setPerformerToday] = useState(null);
+  const [reviewNeeded, setReviewNeeded] = useState(null);
   const [teamSort, setTeamSort] = useState({ key: 'achieved', dir: 'desc' });
 
   const [targets, setTargets] = useState([]);
@@ -227,15 +231,19 @@ export default function Dashboard() {
         isManager ? api.dashboard.sourceAnalytics({ month: selectedMonth }) : Promise.resolve([]),
         isSales ? api.enrollments.list({}) : Promise.resolve([]),
         api.targets.list({ month: m, year: y }),
+        api.dashboard.performerToday(),
+        isManager ? api.dashboard.reviewNeeded() : Promise.resolve(null),
       ];
       if (isHR && canSell) promises.push(api.dashboard.hrOverview());
-      const [s, t, tr, src, rec, tgt, hrOv] = await Promise.all(promises);
+      const [s, t, tr, src, rec, tgt, performer, review, hrOv] = await Promise.all(promises);
       setSummary(s);
       setTeam(t);
       setTrends(tr.reverse());
       setSources(src);
       setRecent(rec);
       setTargets(tgt);
+      setPerformerToday(performer);
+      setReviewNeeded(review);
       if (hrOv) setHrData(hrOv);
       if (isSales) {
         const mine = tgt.find((t) => t.user_id === user.id);
@@ -258,9 +266,6 @@ export default function Dashboard() {
 
   const now = new Date(selectedMonth + '-01');
   const currentMonthLabel = MONTH_LABELS[now.getMonth()] + ' ' + now.getFullYear();
-  const prevDate = new Date(selectedMonth + '-01');
-  prevDate.setMonth(prevDate.getMonth() - 1);
-  const prevMonthLabel = MONTH_LABELS[prevDate.getMonth()] + ' ' + prevDate.getFullYear();
 
   async function openPendingCollections() {
     setShowPending(true);
@@ -340,10 +345,7 @@ export default function Dashboard() {
   const perDayNeeded = daysLeft > 0 ? Math.ceil(remainingTarget / daysLeft) : null;
   const weeksLeft = daysLeft > 0 ? Math.max(1, Math.ceil(daysLeft / 7)) : 0;
   const perWeekNeeded = weeksLeft > 0 ? Math.ceil(remainingTarget / weeksLeft) : null;
-  const perDayPace = teamTotalTarget > 0 ? (teamTotalTarget / targetDays) : 0;
-
   const leaderboard = [...teamRows].sort((a, b) => b.achieved - a.achieved || b.revenue - a.revenue);
-  const topPerformer = leaderboard.find((r) => r.achieved > 0) || null;
 
   const sortedTeam = [...teamRows].sort((a, b) => {
     const val = (r) => {
@@ -373,58 +375,6 @@ export default function Dashboard() {
     .sort((a, b) => (a.name === 'Unattributed' ? 1 : 0) - (b.name === 'Unattributed' ? 1 : 0) || b.value - a.value);
   const sourceTotal = sourceData.reduce((s, d) => s + d.value, 0);
   const sourceCount = sourceData.reduce((s, d) => s + d.count, 0);
-
-  // Auto-generated insights from real values loaded above.
-  const insights = [];
-  if (revenueDelta != null) {
-    insights.push({
-      icon: revenueDelta >= 0 ? TrendingUp : TrendingDown,
-      tone: revenueDelta >= 0 ? 'emerald' : 'red',
-      title: `Payments ${revenueDelta >= 0 ? 'up' : 'down'} ${Math.abs(revenueDelta)}%`,
-      text: `${fmtINR(summary?.prev_revenue)} in ${prevMonthLabel} → ${fmtINR(summary?.total_revenue)} in ${currentMonthLabel}`,
-    });
-  }
-  insights.push({
-    icon: Clock,
-    tone: 'amber',
-    title: `${fmtINR(summary?.total_pending || 0)} pending collection`,
-    text: `${summary?.active_enrollments || 0} candidate${Number(summary?.active_enrollments) === 1 ? '' : 's'} still have a balance due`,
-    onClick: openPendingCollections,
-  });
-  if (teamTotalTarget > 0) {
-    insights.push({
-      icon: Target,
-      tone: teamPct >= 100 ? 'emerald' : 'brand',
-      title: `Team at ${teamPct}% of target`,
-      text: remainingTarget === 0
-        ? 'All configured monthly targets achieved'
-        : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} to go${daysLeft > 0 ? ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : ''}`,
-    });
-  }
-  if (topPerformer) {
-    insights.push({
-      icon: Crown,
-      tone: 'purple',
-      title: `${topPerformer.name} leads the team`,
-      text: `${topPerformer.achieved} nomination${topPerformer.achieved === 1 ? '' : 's'} this month · ${fmtINR(topPerformer.revenue)} collected`,
-    });
-  }
-  if (isManager && Number(summary?.pending_approvals) > 0) {
-    insights.push({
-      icon: AlertCircle,
-      tone: 'red',
-      title: `${summary.pending_approvals} payment approval${Number(summary.pending_approvals) === 1 ? '' : 's'} pending`,
-      text: 'Review and approve to keep collections moving',
-      onClick: () => navigate('/approvals'),
-    });
-  } else if (daysLeft > 0 && perDayNeeded != null && perDayNeeded > perDayPace) {
-    insights.push({
-      icon: AlertCircle,
-      tone: 'amber',
-      title: 'Pace needs attention',
-      text: `Need ${perDayNeeded}/day vs base pace ${perDayPace.toFixed(1)}/day to hit the target`,
-    });
-  }
 
   return (
     <div className="space-y-5">
@@ -509,10 +459,10 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* C. Team targets + insights / personal target */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      {/* C. Team targets + performer / personal target */}
+      <div className={`grid grid-cols-1 gap-5 ${isManager ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
         {(targets.length > 0 || team.length > 0) && (
-          <Card className="xl:col-span-2">
+          <Card className={isManager ? 'xl:col-span-3' : 'xl:col-span-2'}>
             <CardBody className="p-0">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-100 px-5 py-4">
                 <div className="flex items-center gap-3">
@@ -579,7 +529,7 @@ export default function Dashboard() {
                 </div>
               )}
 
-              <div className="max-h-[300px] overflow-y-auto px-4 pb-3 pt-1 [scrollbar-width:thin]">
+              <div className="max-h-[360px] overflow-y-auto px-4 pb-3 pt-1 [scrollbar-width:thin]">
                 <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2 lg:grid-cols-3">
                   {teamRows.map((r) => {
                     const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
@@ -625,7 +575,7 @@ export default function Dashboard() {
           </Card>
         )}
 
-        {isSales ? (
+        {isSales && (
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -681,49 +631,13 @@ export default function Dashboard() {
               )}
             </CardBody>
           </Card>
-        ) : (
-          <Card className={`flex flex-col ${targets.length > 0 || team.length > 0 ? '' : 'xl:col-span-3'}`}>
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Sparkles size={16} className="text-violet-500" />
-                <h3 className="font-semibold text-ink">Quick Insights</h3>
-              </div>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Auto-generated</span>
-            </div>
-            <div className="flex-1 space-y-1 p-3">
-              {insights.slice(0, 5).map((item, i) => {
-                const Icon = item.icon;
-                const tones = {
-                  emerald: 'bg-emerald-50 text-emerald-600',
-                  red: 'bg-red-50 text-red-500',
-                  amber: 'bg-amber-50 text-amber-600',
-                  purple: 'bg-violet-50 text-violet-600',
-                  brand: 'bg-brand/10 text-brand',
-                };
-                return (
-                  <div
-                    key={i}
-                    role={item.onClick ? 'button' : undefined}
-                    tabIndex={item.onClick ? 0 : undefined}
-                    onClick={item.onClick}
-                    onKeyDown={(e) => { if (item.onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); item.onClick(); } }}
-                    className={`flex items-start gap-3 rounded-xl px-3 py-2.5 transition ${
-                      item.onClick ? 'cursor-pointer hover:bg-slate-50' : ''
-                    }`}
-                  >
-                    <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tones[item.tone] || tones.brand}`}>
-                      <Icon size={14} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold leading-snug text-ink">{item.title}</p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{item.text}</p>
-                    </div>
-                    {item.onClick && <ChevronRight size={14} className="mt-1 shrink-0 text-slate-300" />}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
+        )}
+
+        {isManager && (
+          <PerformerToday
+            data={performerToday}
+            className={!(targets.length > 0 || team.length > 0) ? 'xl:col-span-4' : ''}
+          />
         )}
       </div>
 
@@ -891,7 +805,12 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Sales: recent enrollments + insights */}
+      {/* Manager-only daily review shortlist */}
+      {isManager && (
+        <ReviewNeeded data={reviewNeeded} onReview={(id) => navigate(`/salesperson/${id}`)} />
+      )}
+
+      {/* Sales: recent enrollments + performer of the day */}
       {isSales && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <Card className="xl:col-span-2">
@@ -929,45 +848,7 @@ export default function Dashboard() {
             </CardBody>
           </Card>
 
-          <Card className="flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Sparkles size={16} className="text-violet-500" />
-                <h3 className="font-semibold text-ink">Quick Insights</h3>
-              </div>
-            </div>
-            <div className="flex-1 space-y-1 p-3">
-              {insights.slice(0, 5).map((item, i) => {
-                const Icon = item.icon;
-                const tones = {
-                  emerald: 'bg-emerald-50 text-emerald-600',
-                  red: 'bg-red-50 text-red-500',
-                  amber: 'bg-amber-50 text-amber-600',
-                  purple: 'bg-violet-50 text-violet-600',
-                  brand: 'bg-brand/10 text-brand',
-                };
-                return (
-                  <div
-                    key={i}
-                    role={item.onClick ? 'button' : undefined}
-                    tabIndex={item.onClick ? 0 : undefined}
-                    onClick={item.onClick}
-                    onKeyDown={(e) => { if (item.onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); item.onClick(); } }}
-                    className={`flex items-start gap-3 rounded-xl px-3 py-2.5 transition ${item.onClick ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-                  >
-                    <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tones[item.tone] || tones.brand}`}>
-                      <Icon size={14} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold leading-snug text-ink">{item.title}</p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{item.text}</p>
-                    </div>
-                    {item.onClick && <ChevronRight size={14} className="mt-1 shrink-0 text-slate-300" />}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
+          <PerformerToday data={performerToday} />
         </div>
       )}
 
