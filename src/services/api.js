@@ -164,6 +164,10 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/salesperson${q ? `?${q}` : ''}`);
     },
+    salespersonMatrix: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/reports/salesperson-matrix${q ? `?${q}` : ''}`);
+    },
     bankWise: (params = {}) => {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/bank-wise${q ? `?${q}` : ''}`);

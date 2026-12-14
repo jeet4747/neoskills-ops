@@ -3913,6 +3913,136 @@ app.get('/api/reports/salesperson', auth(['admin', 'manager', 'ops']), async (re
   }
 });
 
+// Month-wise business matrix: one row per salesperson, one column per month
+// that has recorded activity, plus an overall total for each row and month.
+app.get('/api/reports/salesperson-matrix', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const [businessRes, collectedRes, rangeRes, usersRes] = await Promise.all([
+      query(`
+        SELECT e.sales_user_id AS id,
+               to_char(e.created_at, 'YYYY-MM') AS month,
+               COUNT(*)::int AS enrollments,
+               COALESCE(SUM(e.total_amount), 0) AS amount
+        FROM enrollments e
+        GROUP BY 1, 2
+      `),
+      query(`
+        SELECT p.sales_user_id AS id,
+               p.collection_month AS month,
+               COUNT(*)::int AS payments,
+               COALESCE(SUM(p.amount_paid), 0) AS amount
+        FROM payments p
+        WHERE p.status = 'approved' AND p.collection_month ~ '^\\d{4}-\\d{2}$'
+        GROUP BY 1, 2
+      `),
+      query(`
+        SELECT MIN(month) AS first, MAX(month) AS last FROM (
+          SELECT to_char(created_at, 'YYYY-MM') AS month FROM enrollments
+          UNION ALL
+          SELECT collection_month FROM payments
+          WHERE status = 'approved' AND collection_month ~ '^\\d{4}-\\d{2}$'
+        ) t
+      `),
+      query(`SELECT id, name, role, can_sell, status, removed_at FROM users`),
+    ]);
+
+    const monthAdd = (ym, delta) => {
+      const [y, m] = ym.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+    };
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthLabel = (ym) => {
+      const [y, m] = ym.split('-').map(Number);
+      return `${MONTH_NAMES[m - 1]} ${y}`;
+    };
+
+    const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7);
+    const first = rangeRes.rows[0]?.first;
+    const last = rangeRes.rows[0]?.last;
+    const to = [last, nowIst].filter(Boolean).sort().pop();
+    const earliest = first && first < to ? first : to;
+    // Keep the matrix readable: at most the latest 12 months of activity.
+    const from = earliest < monthAdd(to, -11) ? monthAdd(to, -11) : earliest;
+
+    const months = [];
+    for (let m = from; m <= to; m = monthAdd(m, 1)) {
+      const [, mm] = m.split('-').map(Number);
+      months.push({ key: m, label: monthLabel(m), short: MONTH_NAMES[mm - 1] });
+    }
+
+    const inRange = (m) => m >= from && m <= to;
+    const blankMonths = () => Object.fromEntries(months.map((m) => [m.key, 0]));
+
+    const eligible = new Map();
+    for (const u of usersRes.rows) {
+      const sells = u.role === 'sales' || u.role === 'admin' || u.can_sell;
+      if (sells && !u.removed_at && u.status === 'active') eligible.set(String(u.id), String(u.name || '').trim());
+    }
+
+    const rows = new Map();
+    const ensureRow = (rawId, name) => {
+      const id = rawId == null ? 'unassigned' : String(rawId);
+      if (!rows.has(id)) {
+        rows.set(id, {
+          id,
+          salesperson: id === 'unassigned' ? 'Unassigned' : (eligible.get(id) || String(name || '').trim() || `User #${id}`),
+          business: blankMonths(),
+          collected: blankMonths(),
+          enrollments: blankMonths(),
+          business_total: 0,
+          collected_total: 0,
+          enrollments_total: 0,
+        });
+      }
+      if (id !== 'unassigned' && !eligible.has(id)) eligible.set(id, rows.get(id).salesperson);
+      return rows.get(id);
+    };
+    for (const [id, name] of eligible) ensureRow(id, name);
+
+    const totals = {
+      business: blankMonths(),
+      collected: blankMonths(),
+      enrollments: blankMonths(),
+      business_total: 0,
+      collected_total: 0,
+      enrollments_total: 0,
+    };
+
+    for (const b of businessRes.rows) {
+      if (!inRange(b.month)) continue;
+      const row = ensureRow(b.id);
+      const amount = Number(b.amount) || 0;
+      row.business[b.month] += amount;
+      row.business_total += amount;
+      row.enrollments[b.month] += Number(b.enrollments) || 0;
+      row.enrollments_total += Number(b.enrollments) || 0;
+      totals.business[b.month] += amount;
+      totals.business_total += amount;
+      totals.enrollments[b.month] += Number(b.enrollments) || 0;
+      totals.enrollments_total += Number(b.enrollments) || 0;
+    }
+
+    for (const c of collectedRes.rows) {
+      if (!inRange(c.month)) continue;
+      const row = ensureRow(c.id);
+      const amount = Number(c.amount) || 0;
+      row.collected[c.month] += amount;
+      row.collected_total += amount;
+      totals.collected[c.month] += amount;
+      totals.collected_total += amount;
+    }
+
+    res.json({
+      range: { from, to, label: `${monthLabel(from)} – ${monthLabel(to)}` },
+      months,
+      rows: [...rows.values()],
+      totals,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.get('/api/reports/bank-wise', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
     const m = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
