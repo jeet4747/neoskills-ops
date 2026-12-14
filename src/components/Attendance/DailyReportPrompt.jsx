@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PhoneCall, Award } from 'lucide-react';
+import { PhoneCall, Award, AlertCircle } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { api } from '../../services/api';
 
@@ -27,6 +27,7 @@ export default function DailyReportPrompt({ user }) {
   const [noms, setNoms] = useState('');
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState('');
+  const [error, setError] = useState('');
 
   const eligible = !!user && (user.role === 'sales' || user.can_sell === true);
 
@@ -68,10 +69,10 @@ export default function DailyReportPrompt({ user }) {
 
   async function submit(e) {
     e.preventDefault();
+    setError('');
     const token = localStorage.getItem('token');
     if (!token) {
-      alert('Your session expired. Please sign in again and submit your daily update.');
-      window.location.href = '/login';
+      setError('Your session expired. Please sign in again, then submit your daily update.');
       return;
     }
     setBusy(true);
@@ -91,9 +92,8 @@ export default function DailyReportPrompt({ user }) {
       let data = {};
       try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
       if (res.status === 401) {
-        alert('Your session expired. Please sign in again, then submit your daily update.');
         try { localStorage.removeItem('token'); } catch {}
-        window.location.href = '/login';
+        setError('Your session expired. Please sign in again, then submit your daily update.');
         return;
       }
       if (!res.ok) throw new Error(data.error || 'Could not save daily report');
@@ -101,7 +101,7 @@ export default function DailyReportPrompt({ user }) {
       setOpen(false);
       window.dispatchEvent(new CustomEvent('neoops:daily-report-saved'));
     } catch (err) {
-      alert(err?.message || 'Could not save daily report');
+      setError(err?.message || 'Could not save daily report. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -146,6 +146,13 @@ export default function DailyReportPrompt({ user }) {
             onChange={(e) => setNoms(e.target.value)}
           />
         </div>
+
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
+            <AlertCircle size={15} className="mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={remindLater} className="btn-secondary">Remind me later</button>
