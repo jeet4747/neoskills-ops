@@ -6,6 +6,7 @@ import NotificationsBell from './NotificationsBell';
 import PushPrompt from './PushPrompt';
 import MotivationPopup from './MotivationPopup';
 import WorkModePrompt from '../Attendance/WorkModePrompt';
+import DailyReportPrompt from '../Attendance/DailyReportPrompt';
 import DiwaliWishes from '../festive/DiwaliWishes';
 import DiwaliEntryCelebration from '../festive/DiwaliEntryCelebration';
 import ChangePasswordModal from '../ChangePasswordModal';
@@ -164,6 +165,7 @@ export default function AppLayout() {
       </div>
       <PushPrompt />
       <WorkModePrompt />
+      <DailyReportPrompt user={user} />
       {!diwaliOpen && <MotivationPopup />}
       <DiwaliWishes open={diwaliOpen} onClose={closeDiwali} />
       <DiwaliEntryCelebration active={celebrate} />

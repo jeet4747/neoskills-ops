@@ -172,6 +172,20 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [selectedMonth]);
 
+  // Refresh live cards when someone submits the 5 PM daily report, and poll
+  // so managers see updated numbers after 5 PM without a manual refresh.
+  useEffect(() => {
+    const onDailyReport = () => { load(); };
+    window.addEventListener('neoops:daily-report-saved', onDailyReport);
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 120000);
+    return () => {
+      window.removeEventListener('neoops:daily-report-saved', onDailyReport);
+      clearInterval(id);
+    };
+  }, [selectedMonth]);
+
   async function load() {
     setLoading(true);
     try {
