@@ -1,13 +1,5 @@
-import { Trophy, Crown, CheckCircle2, IndianRupee, Sparkles } from 'lucide-react';
+import { Trophy, Crown, CheckCircle2, PhoneCall, Sparkles } from 'lucide-react';
 import { Card } from '../ui/Card';
-
-function fmtINR(n) {
-  const num = Number(n || 0);
-  const abs = Math.abs(num);
-  if (abs >= 10000000) return `₹${(abs / 10000000).toFixed(2)}Cr`;
-  if (abs >= 100000) return `₹${(abs / 100000).toFixed(2)}L`;
-  return `₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-}
 
 function dateLabel(value) {
   if (!value) return '';
@@ -16,12 +8,20 @@ function dateLabel(value) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+function shortDate(value) {
+  if (!value) return 'the latest day';
+  const d = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return 'the latest day';
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+}
+
 export default function PerformerToday({ data, loading, className = '' }) {
   const rows = data?.rows || [];
   const leader = rows.find((r) => Number(r.nominations) > 0) || rows.find((r) => Number(r.calls) > 0) || null;
   const byNominations = !!leader && Number(leader.nominations) > 0;
   const nominators = rows.filter((r) => Number(r.nominations) > 0);
   const maxNominations = Math.max(1, ...nominators.map((r) => Number(r.nominations) || 0));
+  const day = shortDate(data?.date);
 
   return (
     <Card className={`flex flex-col overflow-hidden ${className}`}>
@@ -47,8 +47,8 @@ export default function PerformerToday({ data, loading, className = '' }) {
             <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-300">
               <Trophy size={22} />
             </div>
-            <p className="text-sm font-medium text-slate-500">No nominations yet today</p>
-            <p className="mt-0.5 text-xs text-slate-400">The first nomination will light this up.</p>
+            <p className="text-sm font-medium text-slate-500">No activity on {day}</p>
+            <p className="mt-0.5 text-xs text-slate-400">The first nomination or call log will light this up.</p>
           </div>
         ) : (
           <>
@@ -56,7 +56,7 @@ export default function PerformerToday({ data, loading, className = '' }) {
               <div className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-white/15" />
               <Crown size={26} className="absolute right-3 top-3 text-amber-100" />
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/80">
-                {byNominations ? 'Top nominator' : 'Today’s activity leader'}
+                {byNominations ? 'Top nominator' : 'Activity leader'}
               </p>
               <div className="mt-2 flex items-center gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/25 text-base font-bold backdrop-blur-sm">
@@ -66,14 +66,14 @@ export default function PerformerToday({ data, loading, className = '' }) {
                   <p className="truncate text-lg font-bold leading-tight">{leader.name}</p>
                   <p className="text-xs text-white/85">
                     {byNominations
-                      ? `${leader.nominations} nomination${leader.nominations === 1 ? '' : 's'} · ${fmtINR(leader.business)}`
+                      ? `${leader.nominations} nomination${leader.nominations === 1 ? '' : 's'}`
                       : `${leader.calls} connected call${leader.calls === 1 ? '' : 's'}`}
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2">
               <div className="rounded-xl bg-slate-50 px-2 py-2 text-center">
                 <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Nominations</p>
                 <p className="text-base font-bold text-ink">{leader.nominations}</p>
@@ -82,15 +82,11 @@ export default function PerformerToday({ data, loading, className = '' }) {
                 <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Calls</p>
                 <p className="text-base font-bold text-ink">{leader.calls}</p>
               </div>
-              <div className="rounded-xl bg-slate-50 px-2 py-2 text-center">
-                <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Business</p>
-                <p className="text-base font-bold text-ink">{fmtINR(leader.business)}</p>
-              </div>
             </div>
 
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nominated today</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nominated · {day}</p>
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600">
                   <CheckCircle2 size={12} /> {nominators.length} marked
                 </span>
@@ -120,12 +116,12 @@ export default function PerformerToday({ data, loading, className = '' }) {
                     </div>
                   ))}
                   {nominators.length > 5 && (
-                    <p className="pt-0.5 text-[10px] text-slate-400">+{nominators.length - 5} more nominated today</p>
+                    <p className="pt-0.5 text-[10px] text-slate-400">+{nominators.length - 5} more nominated on {day}</p>
                   )}
                 </div>
               ) : (
                 <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-[11px] text-slate-400">
-                  No nominations recorded yet today.
+                  No nominations recorded on {day}.
                 </p>
               )}
             </div>
@@ -135,10 +131,10 @@ export default function PerformerToday({ data, loading, className = '' }) {
 
       <div className="flex items-center gap-1.5 border-t border-slate-100 px-4 py-2.5 text-[10px] text-slate-400">
         <Sparkles size={12} className="text-amber-400" />
-        Everyone with a nomination today is marked with a green tick.
-        {data?.total_business > 0 && (
+        Everyone with a nomination on {day} is marked with a green tick.
+        {data?.total_calls > 0 && (
           <span className="ml-auto inline-flex items-center gap-1 font-semibold text-slate-500">
-            <IndianRupee size={11} /> {fmtINR(data.total_business)} booked
+            <PhoneCall size={10} /> {data.total_calls} calls logged
           </span>
         )}
       </div>

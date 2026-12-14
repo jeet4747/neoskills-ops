@@ -16,8 +16,16 @@ function dateLabel(value) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+function shortDate(value) {
+  if (!value) return 'the latest day';
+  const d = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return 'the latest day';
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+}
+
 export default function ReviewNeeded({ data, loading, onReview }) {
   const rows = data?.rows || [];
+  const day = shortDate(data?.date);
 
   return (
     <Card className="overflow-hidden">
@@ -28,7 +36,7 @@ export default function ReviewNeeded({ data, loading, onReview }) {
           </div>
           <div>
             <h3 className="font-semibold text-ink">Review Needed</h3>
-            <p className="text-xs text-slate-400">Counsellors who should have a review call with management today</p>
+            <p className="text-xs text-slate-400">Counsellors who should have a review call with management</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -63,7 +71,7 @@ export default function ReviewNeeded({ data, loading, onReview }) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">{r.name}</p>
-                    <p className="text-[10px] text-slate-400">Counsellor · {r.calls_today} call{r.calls_today === 1 ? '' : 's'} today</p>
+                    <p className="text-[10px] text-slate-400">Counsellor · {r.calls_day} call{r.calls_day === 1 ? '' : 's'} on {day}</p>
                   </div>
                   <ChevronRight size={14} className="shrink-0 text-slate-300 transition group-hover:text-amber-500" />
                 </div>
@@ -104,14 +112,14 @@ export default function ReviewNeeded({ data, loading, onReview }) {
             <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-500">
               <ShieldCheck size={20} />
             </div>
-            <p className="text-sm font-medium text-slate-500">No review flags today</p>
+            <p className="text-sm font-medium text-slate-500">No review flags for {day}</p>
             <p className="mt-0.5 text-xs text-slate-400">Calls, nominations and business look healthy across the counselling team.</p>
           </div>
         )}
       </div>
 
       <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-[10px] text-slate-400">
-        Picked daily from the lowest calls, nominations and business this month, plus pending approvals,
+        Based on the latest completed call log ({day}) plus this month's nominations, business, pending approvals,
         late logins and target progress. Only management and admins can see this section.
       </div>
     </Card>

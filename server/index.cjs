@@ -3042,45 +3042,70 @@ app.get('/api/dashboard/team', auth(['admin', 'manager', 'ops', 'sales', 'tech_s
   }
 });
 
-// Today's nomination and call leaders, used by the dashboard's performer card.
+// Daily widgets summarise the latest completed day that actually has data.
+// On a Monday after a quiet Sunday this falls back to Saturday, so the
+// dashboard never shows an empty day just because today's log is not in yet.
+async function resolveReportDay() {
+  const result = await query(`
+    WITH ist AS (
+      SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today
+    ), activity AS (
+      SELECT (e.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day
+      FROM enrollments e, ist
+      WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date < ist.today
+        AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date >= ist.today - 10
+      UNION
+      SELECT a.date
+      FROM attendance a, ist
+      WHERE a.date < ist.today
+        AND a.date >= ist.today - 10
+        AND (a.connected_calls > 0 OR a.nominations > 0)
+    )
+    SELECT COALESCE(
+      (SELECT MAX(day) FROM activity),
+      (SELECT today - 1 FROM ist)
+    )::text AS day
+  `);
+  return result.rows[0].day;
+}
+
+// Latest day's nomination and call leaders, used by the dashboard's performer
+// card. Counsellors only, so admins who can sell are not listed here.
 app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
   try {
+    const day = await resolveReportDay();
     const result = await query(`
       SELECT u.id, u.name,
              COALESCE(en.nominations, 0)::int AS nominations,
-             COALESCE(en.business, 0) AS business,
              COALESCE(ca.calls, 0)::int AS calls
       FROM users u
       LEFT JOIN (
-        SELECT e.sales_user_id AS id,
-               COUNT(*) AS nominations,
-               COALESCE(SUM(e.total_amount), 0) AS business
+        SELECT e.sales_user_id AS id, COUNT(*) AS nominations
         FROM enrollments e
-        WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+        WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
         GROUP BY e.sales_user_id
       ) en ON en.id = u.id
       LEFT JOIN (
         SELECT a.user_id AS id, COALESCE(SUM(a.connected_calls), 0) AS calls
         FROM attendance a
-        WHERE a.date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+        WHERE a.date = $1::date
         GROUP BY a.user_id
       ) ca ON ca.id = u.id
-      WHERE (u.role = 'sales' OR u.can_sell = true OR u.role = 'admin')
+      WHERE u.role = 'sales'
         AND u.status = 'active' AND u.removed_at IS NULL
         AND (COALESCE(en.nominations, 0) > 0 OR COALESCE(ca.calls, 0) > 0)
-      ORDER BY nominations DESC, business DESC, calls DESC, u.name
-    `);
+      ORDER BY nominations DESC, calls DESC, u.name
+    `, [day]);
     const rows = result.rows.map((r) => ({
       id: r.id,
       name: String(r.name || '').trim(),
       nominations: Number(r.nominations) || 0,
-      business: Number(r.business) || 0,
       calls: Number(r.calls) || 0,
     }));
     res.json({
-      date: new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      date: day,
       total_nominations: rows.reduce((s, r) => s + r.nominations, 0),
-      total_business: rows.reduce((s, r) => s + r.business, 0),
+      total_calls: rows.reduce((s, r) => s + r.calls, 0),
       rows,
     });
   } catch (e) {
@@ -3089,14 +3114,18 @@ app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
 });
 
 // Daily shortlist of counsellors who need a management review. Picked from
-// below-team-average calls, nominations and business plus daily inactivity.
-// Restricted to management roles so counsellors never see it.
+// below-team-average calls, nominations and business plus the latest day's
+// activity. Only actual counsellors (role "sales") are considered, and the
+// route is restricted to management roles so counsellors never see it.
 app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
-    const today = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const month = today.slice(0, 7);
-    const m = Number(today.slice(5, 7));
-    const y = Number(today.slice(0, 4));
+    const day = await resolveReportDay();
+    const month = day.slice(0, 7);
+    const m = Number(day.slice(5, 7));
+    const y = Number(day.slice(0, 4));
+    const dayLabel = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
+      day: '2-digit', month: 'short', timeZone: 'UTC',
+    });
     const result = await query(`
       SELECT u.id, u.name, u.role,
         (SELECT COUNT(*) FROM enrollments e
@@ -3106,7 +3135,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
         (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
           WHERE a.user_id = u.id AND to_char(a.date, 'YYYY-MM') = $1)::int AS calls,
         (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
-          WHERE a.user_id = u.id AND a.date = $2::date)::int AS calls_today,
+          WHERE a.user_id = u.id AND a.date = $2::date)::int AS calls_day,
         (SELECT COUNT(*) FROM payments p
           WHERE p.sales_user_id = u.id AND p.status = 'pending_approval' AND p.collection_month = $1)::int AS pending_approvals,
         (SELECT COUNT(*) FROM attendance a
@@ -3114,9 +3143,9 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
         (SELECT t.target_amount FROM sales_targets t
           WHERE t.user_id = u.id AND t.month = $3 AND t.year = $4 LIMIT 1) AS target
       FROM users u
-      WHERE (u.role = 'sales' OR u.can_sell = true)
+      WHERE u.role = 'sales'
         AND u.status = 'active' AND u.removed_at IS NULL
-    `, [month, today, m, y]);
+    `, [month, day, m, y]);
 
     const rows = result.rows.map((r) => ({
       id: r.id,
@@ -3124,7 +3153,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
       deals: Number(r.deals) || 0,
       revenue: Number(r.revenue) || 0,
       calls: Number(r.calls) || 0,
-      calls_today: Number(r.calls_today) || 0,
+      calls_day: Number(r.calls_day) || 0,
       pending_approvals: Number(r.pending_approvals) || 0,
       late_logins: Number(r.late_logins) || 0,
       target: r.target == null ? null : Number(r.target),
@@ -3140,7 +3169,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
 
     const scored = rows.map((r) => {
       const reasons = [];
-      if (r.calls_today === 0) reasons.push('No calls logged today');
+      if (r.calls_day === 0) reasons.push(`No calls logged on ${dayLabel}`);
       if (avgCalls > 0 && r.calls < avgCalls) reasons.push(`${r.calls} calls vs team avg ${Math.round(avgCalls)}`);
       if (avgDeals > 0 && r.deals < avgDeals) reasons.push(`${r.deals} nominations vs avg ${Math.round(avgDeals)}`);
       if (avgRevenue > 0 && r.revenue < avgRevenue) reasons.push(`Low business ${money(r.revenue)} vs ${money(avgRevenue)}`);
@@ -3154,7 +3183,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
       const score = gap(r.calls, avgCalls) * 0.35
         + gap(r.deals, avgDeals) * 0.35
         + gap(r.revenue, avgRevenue) * 0.30
-        + (r.calls_today === 0 ? 0.12 : 0)
+        + (r.calls_day === 0 ? 0.12 : 0)
         + (r.deals === 0 ? 0.10 : 0)
         + (r.late_logins >= 3 ? 0.05 : 0)
         + (r.pending_approvals >= 3 ? 0.05 : 0);
@@ -3163,8 +3192,9 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
     }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
     res.json({
-      date: today,
+      date: day,
       month,
+      day_label: dayLabel,
       averages: {
         calls: Math.round(avgCalls),
         deals: Math.round(avgDeals),
