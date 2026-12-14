@@ -148,9 +148,20 @@ export default function DailyReportPrompt({ user }) {
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
-            <AlertCircle size={15} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
+          <div className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-600">
+            <div className="flex items-start gap-2">
+              <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+            {/session expired|sign in/i.test(error) && (
+              <button
+                type="button"
+                onClick={() => { try { localStorage.removeItem('token'); } catch {} window.location.href = '/login'; }}
+                className="mt-2 text-xs font-semibold text-red-700 underline"
+              >
+                Sign in again
+              </button>
+            )}
           </div>
         )}
 
