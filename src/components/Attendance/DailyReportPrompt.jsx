@@ -68,24 +68,40 @@ export default function DailyReportPrompt({ user }) {
 
   async function submit(e) {
     e.preventDefault();
+    const token = localStorage.getItem('token');
+    if (!token) {
+      alert('Your session expired. Please sign in again and submit your daily update.');
+      window.location.href = '/login';
+      return;
+    }
     setBusy(true);
     try {
-      await api.attendance.dailyReport({
-        connected_calls: Number(calls || 0),
-        nominations: Number(noms || 0),
+      const res = await fetch('/api/attendance/daily-report', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          connected_calls: Number(calls || 0),
+          nominations: Number(noms || 0),
+        }),
       });
-      try { localStorage.setItem(storageKey(user.id, date || istNowParts().date), '1'); } catch {}
-      setOpen(false);
-      window.dispatchEvent(new CustomEvent('neoops:daily-report-saved'));
-    } catch (err) {
-      const msg = err?.message || 'Could not save daily report';
-      if (/unauthori|invalid token|no token|session/i.test(msg)) {
-        alert('Your session expired. Please sign in again and submit your daily update.');
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+      if (res.status === 401) {
+        alert('Your session expired. Please sign in again, then submit your daily update.');
         try { localStorage.removeItem('token'); } catch {}
         window.location.href = '/login';
         return;
       }
-      alert(msg);
+      if (!res.ok) throw new Error(data.error || 'Could not save daily report');
+      try { localStorage.setItem(storageKey(user.id, date || istNowParts().date), '1'); } catch {}
+      setOpen(false);
+      window.dispatchEvent(new CustomEvent('neoops:daily-report-saved'));
+    } catch (err) {
+      alert(err?.message || 'Could not save daily report');
     } finally {
       setBusy(false);
     }

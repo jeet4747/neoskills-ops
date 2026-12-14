@@ -144,7 +144,7 @@ function techSupportWriteAllowed(req) {
   if (req.method === 'POST' && p === '/api/work-mode') return true;
   if (req.method === 'POST' && p === '/api/notifications/read') return true;
   if ((req.method === 'POST' || req.method === 'DELETE') && p === '/api/push/subscribe') return true;
-  if (req.method === 'POST' && ['/api/attendance/punch-in', '/api/attendance/punch-out', '/api/attendance/action'].includes(p)) return true;
+  if (req.method === 'POST' && ['/api/attendance/punch-in', '/api/attendance/punch-out', '/api/attendance/action', '/api/attendance/daily-report'].includes(p)) return true;
   return false;
 }
 
