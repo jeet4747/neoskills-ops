@@ -52,6 +52,33 @@ function normalizeJoinedDate(value) {
   return { ok: true, value: text };
 }
 
+function normPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  // keep last 10 digits for Indian mobile comparisons when possible
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+async function findStudentByContact(client, { phone, email }) {
+  const q = client || { query };
+  const np = normPhone(phone);
+  if (np) {
+    const byPhone = await q.query(
+      `SELECT * FROM students
+       WHERE RIGHT(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'), 10) = $1
+       ORDER BY id DESC LIMIT 1`,
+      [np]
+    );
+    if (byPhone.rows.length) return byPhone.rows[0];
+  }
+  const em = String(email || '').trim().toLowerCase();
+  if (em) {
+    const byEmail = await q.query('SELECT * FROM students WHERE LOWER(TRIM(email)) = $1 ORDER BY id DESC LIMIT 1', [em]);
+    if (byEmail.rows.length) return byEmail.rows[0];
+  }
+  return null;
+}
+
 const COMPANY_PREFIX = { neoskills: 'NEO', careervue: 'CV', frolics: 'FRO' };
 
 app.use(cors({ origin: true }));
@@ -580,23 +607,24 @@ app.post('/api/students', auth(), async (req, res) => {
     const { name, email, phone, city } = req.body;
     if (!name) return res.status(400).json({ error: 'Name is required' });
 
-    if (phone) {
-      const normPhone = String(phone).trim();
-      const existing = await query('SELECT * FROM students WHERE phone = $1', [normPhone]);
-      if (existing.rows.length) {
-        return res.json(existing.rows[0]);
-      }
-    }
-    if (email) {
-      const existing = await query('SELECT * FROM students WHERE LOWER(email) = LOWER($1)', [String(email).trim()]);
-      if (existing.rows.length) {
-        return res.json(existing.rows[0]);
-      }
+    const existing = await findStudentByContact(null, { phone, email });
+    if (existing) {
+      // Keep contact details fresh but don't create duplicate student records.
+      const upd = await query(
+        `UPDATE students
+         SET name = COALESCE(NULLIF($1,''), name),
+             email = COALESCE(NULLIF($2,''), email),
+             phone = COALESCE(NULLIF($3,''), phone),
+             city = COALESCE(NULLIF($4,''), city)
+         WHERE id = $5 RETURNING *`,
+        [String(name || '').trim(), String(email || '').trim(), String(phone || '').trim(), String(city || '').trim(), existing.id]
+      );
+      return res.json(upd.rows[0] || existing);
     }
 
     const result = await query(
       'INSERT INTO students (name, email, phone, city) VALUES ($1, $2, $3, $4) RETURNING *',
-      [name, email, phone, city]
+      [String(name).trim(), String(email || '').trim() || null, String(phone || '').trim() || null, city || null]
     );
     res.status(201).json(result.rows[0]);
   } catch (e) {
@@ -640,27 +668,45 @@ app.post('/api/enrollments/combined', auth(), async (req, res) => {
       return res.status(400).json({ error: 'Received amount cannot exceed total fee' });
 
     const result = await withTransaction(async (client) => {
-      let student = null;
-      if (student_phone) {
-        const found = await client.query('SELECT * FROM students WHERE phone = $1', [String(student_phone).trim()]);
-        if (found.rows.length) student = found.rows[0];
-      }
-      if (!student && student_email) {
-        const found = await client.query('SELECT * FROM students WHERE LOWER(email) = LOWER($1)', [String(student_email).trim()]);
-        if (found.rows.length) student = found.rows[0];
-      }
-      if (!student) {
+      let student = await findStudentByContact(client, { phone: student_phone, email: student_email });
+      if (student) {
+        const updated = await client.query(
+          `UPDATE students
+           SET name = COALESCE(NULLIF($1,''), name),
+               email = COALESCE(NULLIF($2,''), email),
+               phone = COALESCE(NULLIF($3,''), phone)
+           WHERE id = $4 RETURNING *`,
+          [String(student_name || '').trim(), String(student_email || '').trim(), String(student_phone || '').trim(), student.id]
+        );
+        student = updated.rows[0] || student;
+      } else {
         const created = await client.query(
           'INSERT INTO students (name, email, phone) VALUES ($1, $2, $3) RETURNING *',
-          [student_name, student_email || null, student_phone || null]
+          [String(student_name).trim(), String(student_email || '').trim() || null, String(student_phone || '').trim() || null]
         );
         student = created.rows[0];
+      }
+
+      // Guard against accidental double-submit / repeated nomination for same candidate+course+amount today.
+      const dup = await client.query(
+        `SELECT id FROM enrollments
+         WHERE student_id = $1 AND sales_user_id = $2
+           AND LOWER(TRIM(course_name)) = LOWER(TRIM($3))
+           AND ABS(total_amount::numeric - $4::numeric) < 0.01
+           AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+         LIMIT 1`,
+        [student.id, req.user.id, String(course_name || ''), parseFloat(total_amount) || 0]
+      );
+      if (dup.rows.length) {
+        const err = new Error('This nomination already exists for this candidate (same course and amount added today). Please check before adding again.');
+        err.statusCode = 409;
+        throw err;
       }
 
       const enroll = await client.query(
         `INSERT INTO enrollments (student_id, sales_user_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, support_included, source, batch_name, telecrm_link, training_month)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
-        [student.id, req.user.id, course_name, deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null, training_month || null]
+        [student.id, req.user.id, String(course_name).trim(), deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null, training_month || null]
       );
       const enrollment = enroll.rows[0];
 
@@ -3046,38 +3092,56 @@ function istTodayStr() {
   return new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// Today's live nomination and call leaders for the dashboard performer card.
-// Uses IST today so the card reflects the current day as people report.
+// Live "Performer of the Day" for today (IST). Ranked continuously by real
+// activity: new nominations (enrollments) + payments added today (pending/approved).
+// No 5 PM wait and no manual daily-report dependency.
 app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
   try {
     const day = istTodayStr();
     const result = await query(`
       SELECT u.id, u.name,
-             COALESCE(ca.nominations, 0)::int AS nominations,
+             COALESCE(en.nominations, 0)::int AS nominations,
+             COALESCE(pa.payments_added, 0)::int AS payments_added,
+             COALESCE(pa.pending_payments, 0)::int AS pending_payments,
              COALESCE(ca.calls, 0)::int AS calls
       FROM users u
       LEFT JOIN (
-        SELECT a.user_id AS id,
-               COALESCE(SUM(a.connected_calls), 0) AS calls,
-               COALESCE(SUM(a.nominations), 0) AS nominations
+        SELECT e.sales_user_id AS id, COUNT(*) AS nominations
+        FROM enrollments e
+        WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
+        GROUP BY e.sales_user_id
+      ) en ON en.id = u.id
+      LEFT JOIN (
+        SELECT p.sales_user_id AS id,
+               COUNT(*) AS payments_added,
+               COUNT(*) FILTER (WHERE p.status = 'pending_approval') AS pending_payments
+        FROM payments p
+        WHERE (p.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
+        GROUP BY p.sales_user_id
+      ) pa ON pa.id = u.id
+      LEFT JOIN (
+        SELECT a.user_id AS id, COALESCE(SUM(a.connected_calls), 0) AS calls
         FROM attendance a
         WHERE a.date = $1::date
         GROUP BY a.user_id
       ) ca ON ca.id = u.id
       WHERE u.role = 'sales'
         AND u.status = 'active' AND u.removed_at IS NULL
-        AND (COALESCE(ca.nominations, 0) > 0 OR COALESCE(ca.calls, 0) > 0)
-      ORDER BY nominations DESC, calls DESC, u.name
+        AND (COALESCE(en.nominations, 0) > 0 OR COALESCE(pa.payments_added, 0) > 0 OR COALESCE(ca.calls, 0) > 0)
+      ORDER BY nominations DESC, payments_added DESC, pending_payments DESC, calls DESC, u.name
     `, [day]);
     const rows = result.rows.map((r) => ({
       id: r.id,
       name: String(r.name || '').trim(),
       nominations: Number(r.nominations) || 0,
+      payments_added: Number(r.payments_added) || 0,
+      pending_payments: Number(r.pending_payments) || 0,
       calls: Number(r.calls) || 0,
     }));
     res.json({
       date: day,
       total_nominations: rows.reduce((s, r) => s + r.nominations, 0),
+      total_payments_added: rows.reduce((s, r) => s + r.payments_added, 0),
       total_calls: rows.reduce((s, r) => s + r.calls, 0),
       rows,
     });
@@ -3108,8 +3172,10 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
           WHERE a.user_id = u.id AND to_char(a.date, 'YYYY-MM') = $1)::int AS calls,
         (SELECT COALESCE(SUM(a.connected_calls), 0) FROM attendance a
           WHERE a.user_id = u.id AND a.date = $2::date)::int AS calls_day,
-        (SELECT COALESCE(SUM(a.nominations), 0) FROM attendance a
-          WHERE a.user_id = u.id AND a.date = $2::date)::int AS nominations_day,
+        (SELECT COUNT(*) FROM enrollments e
+          WHERE e.sales_user_id = u.id AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date)::int AS nominations_day,
+        (SELECT COUNT(*) FROM payments p
+          WHERE p.sales_user_id = u.id AND (p.created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date)::int AS payments_day,
         (SELECT COUNT(*) FROM payments p
           WHERE p.sales_user_id = u.id AND p.status = 'pending_approval' AND p.collection_month = $1)::int AS pending_approvals,
         (SELECT COUNT(*) FROM attendance a
@@ -3144,9 +3210,9 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
 
     const scored = rows.map((r) => {
       const reasons = [];
-      if (r.calls_day === 0) reasons.push(`No calls logged today (${dayLabel})`);
       if (r.nominations_day === 0) reasons.push(`No nominations today (${dayLabel})`);
-      if (avgCalls > 0 && r.calls < avgCalls) reasons.push(`${r.calls} calls vs team avg ${Math.round(avgCalls)} this month`);
+      if (r.payments_day === 0) reasons.push(`No payments added today (${dayLabel})`);
+      if (r.calls_day === 0) reasons.push(`No calls logged today (${dayLabel})`);
       if (avgDeals > 0 && r.deals < avgDeals) reasons.push(`${r.deals} nominations vs avg ${Math.round(avgDeals)} this month`);
       if (avgRevenue > 0 && r.revenue < avgRevenue) reasons.push(`Low business ${money(r.revenue)} vs ${money(avgRevenue)}`);
       if (r.pending_approvals > 0) reasons.push(`${r.pending_approvals} payment approval${r.pending_approvals === 1 ? '' : 's'} pending`);
@@ -3156,12 +3222,13 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
       }
       if (!reasons.length) reasons.push('Below team average on activity');
 
-      const score = gap(r.calls, avgCalls) * 0.30
+      const score = gap(r.calls, avgCalls) * 0.15
         + gap(r.deals, avgDeals) * 0.30
         + gap(r.revenue, avgRevenue) * 0.20
-        + (r.calls_day === 0 ? 0.18 : 0)
-        + (r.nominations_day === 0 ? 0.12 : 0)
-        + (r.deals === 0 ? 0.06 : 0)
+        + (r.nominations_day === 0 ? 0.15 : 0)
+        + (r.payments_day === 0 ? 0.10 : 0)
+        + (r.calls_day === 0 ? 0.08 : 0)
+        + (r.deals === 0 ? 0.05 : 0)
         + (r.late_logins >= 3 ? 0.04 : 0)
         + (r.pending_approvals >= 3 ? 0.04 : 0);
 

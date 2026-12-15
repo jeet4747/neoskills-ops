@@ -179,7 +179,7 @@ export default function Dashboard() {
     window.addEventListener('neoops:daily-report-saved', onDailyReport);
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') load();
-    }, 120000);
+    }, 45000);
     return () => {
       window.removeEventListener('neoops:daily-report-saved', onDailyReport);
       clearInterval(id);

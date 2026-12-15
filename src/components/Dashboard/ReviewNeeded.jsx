@@ -71,7 +71,7 @@ export default function ReviewNeeded({ data, loading, onReview }) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">{r.name}</p>
-                    <p className="text-[10px] text-slate-400">Counsellor · {r.calls_day} call{r.calls_day === 1 ? '' : 's'} on {day}</p>
+                    <p className="text-[10px] text-slate-400">Today: {r.nominations_day || 0} nom. · {r.payments_day || 0} pay · {r.calls_day || 0} calls</p>
                   </div>
                   <ChevronRight size={14} className="shrink-0 text-slate-300 transition group-hover:text-amber-500" />
                 </div>
@@ -119,7 +119,7 @@ export default function ReviewNeeded({ data, loading, onReview }) {
       </div>
 
       <div className="border-t border-slate-100 bg-slate-50/60 px-5 py-2.5 text-[10px] text-slate-400">
-        Based on the latest completed call log ({day}) plus this month's nominations, business, pending approvals,
+        Live today ({day}): based on nominations/payments added and calls, plus this month's performance, pending approvals,
         late logins and target progress. Only management and admins can see this section.
       </div>
     </Card>
