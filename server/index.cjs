@@ -172,6 +172,7 @@ function techSupportWriteAllowed(req) {
   if (req.method === 'POST' && p === '/api/work-mode') return true;
   if (req.method === 'POST' && p === '/api/notifications/read') return true;
   if ((req.method === 'POST' || req.method === 'DELETE') && p === '/api/push/subscribe') return true;
+  if (req.method === 'POST' && ['/api/certificates/pdf', '/api/certificates/send'].includes(p)) return true;
   if (req.method === 'POST' && ['/api/attendance/punch-in', '/api/attendance/punch-out', '/api/attendance/action', '/api/attendance/daily-report'].includes(p)) return true;
   return false;
 }
@@ -209,7 +210,7 @@ function makeCertificatePdf(data) {
   return renderCertificatePdf({ ...data, startLabel: certificateDate(data.start), endLabel: certificateDate(data.end) });
 }
 
-app.post('/api/certificates/pdf', auth(), async (req, res) => {
+app.post('/api/certificates/pdf', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
   try {
     const error = validateCertificate(req.body);
     if (error) return res.status(400).json({ error });
@@ -225,7 +226,7 @@ app.post('/api/certificates/pdf', auth(), async (req, res) => {
   }
 });
 
-app.post('/api/certificates/send', auth(), async (req, res) => {
+app.post('/api/certificates/send', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
   try {
     const error = validateCertificate(req.body, true);
     if (error) return res.status(400).json({ error });

@@ -35,7 +35,7 @@ export default function Sidebar({ open, onClose }) {
       to: '/approvals', icon: CheckSquare, label: 'Approvals', roles: ['manager', 'admin', 'ops', 'hr'],
       badge: pendingCount > 0 ? pendingCount : null,
     },
-    { to: '/certificate-generator', icon: Award, label: 'Certificate Generator', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/certificate-generator', icon: Award, label: 'Certificate Generator', roles: ['manager', 'admin', 'tech_support'] },
     { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
     { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/team', icon: Users, label: 'Team', roles: ['admin', 'manager'] },
@@ -47,9 +47,10 @@ export default function Sidebar({ open, onClose }) {
   ];
 
   // Tech Support can see every option, but the backend enforces read-only.
-  const items = user?.role === 'tech_support'
-    ? navItems
-    : navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
+  const items = navItems.filter((item) =>
+    (item.roles.includes(user?.role) || (user?.role === 'tech_support' && item.to !== '/certificate-generator'))
+      && (!item.ids || item.ids.includes(user?.id))
+  );
 
   return (
     <>

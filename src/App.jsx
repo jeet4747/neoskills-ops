@@ -25,7 +25,7 @@ import GSTSettings from './pages/GSTSettings';
 import CertificateGenerator from './pages/CertificateGenerator';
 import AppLayout from './components/Layout/AppLayout';
 
-function ProtectedRoute({ children, roles, ids }) {
+function ProtectedRoute({ children, roles, ids, allowReadOnly = true }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
@@ -37,10 +37,10 @@ function ProtectedRoute({ children, roles, ids }) {
   if (!user) return <Navigate to="/login" replace />;
   // Tech Support has read-only access to every screen.
   const readOnlyRole = user.role === 'tech_support';
-  if (!readOnlyRole && roles && !roles.includes(user.role)) {
+  if ((!readOnlyRole || !allowReadOnly) && roles && !roles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
-  if (!readOnlyRole && ids && !ids.includes(user.id)) {
+  if ((!readOnlyRole || !allowReadOnly) && ids && !ids.includes(user.id)) {
     return <Navigate to="/" replace />;
   }
   return children;
@@ -101,7 +101,14 @@ export default function App() {
           }
         />
         <Route path="training-calendar" element={<TrainingCalendar />} />
-        <Route path="certificate-generator" element={<CertificateGenerator />} />
+        <Route
+          path="certificate-generator"
+          element={
+            <ProtectedRoute roles={['admin', 'manager', 'tech_support']} allowReadOnly={false}>
+              <CertificateGenerator />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="receipts"
           element={
