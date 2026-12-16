@@ -197,7 +197,9 @@ app.get('/api/health', async (req, res) => {
 });
 
 const certificateDate = (value) => {
-  const date = new Date(`${String(value || '').slice(0, 10)}T00:00:00`);
+  const iso = String(value || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const date = new Date(`${iso}T00:00:00Z`);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 };
 const validateCertificate = (data) => {

@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { buildCertificateSvg } from '../utils/certificateSvg';
 
 const empty = { candidate: '', course: '', start: '', end: '', hours: '' };
-const dateLabel = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+const dateLabel = (value) => value ? new Date(`${value}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
 
 export default function CertificateGenerator() {
   const [form, setForm] = useState(empty);
