@@ -5,14 +5,14 @@ import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 
 export default function Broadcast() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [url, setUrl] = useState('/');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
 
-  if (user?.email !== 'contact@neoskills.co.in') {
+  if (!readOnly && user?.email !== 'contact@neoskills.co.in') {
     return (
       <div className="flex items-center justify-center h-64">
         <p className="text-gray-400">Access restricted</p>
@@ -45,6 +45,13 @@ export default function Broadcast() {
         <p className="text-sm text-gray-400 mt-0.5">Send push notification to all subscribed users</p>
       </div>
 
+      {readOnly ? (
+        <Card>
+          <CardBody className="p-6">
+            <p className="text-sm text-gray-500">You have read-only access. Broadcasting notifications is disabled.</p>
+          </CardBody>
+        </Card>
+      ) : (
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -116,6 +123,7 @@ export default function Broadcast() {
           </form>
         </CardBody>
       </Card>
+      )}
 
       <Card>
         <CardBody className="p-4">

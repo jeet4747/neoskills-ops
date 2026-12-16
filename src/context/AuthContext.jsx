@@ -35,8 +35,12 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  // Tech Support is a company-wide read-only role: every screen is visible,
+  // but no business data can be created, edited or deleted.
+  const readOnly = user?.role === 'tech_support';
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, readOnly }}>
       {children}
     </AuthContext.Provider>
   );

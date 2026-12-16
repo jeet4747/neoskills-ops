@@ -19,6 +19,10 @@ export default {
           800: '#001b3d',
           900: '#001029',
         },
+        navy: '#071B3A',
+        brand: '#1765E8',
+        canvas: '#F4F7FC',
+        ink: '#172554',
         accent: {
           50: '#fff8e6',
           100: '#ffeab3',

@@ -3,21 +3,34 @@ import { useNavigate } from 'react-router-dom';
 import { FileText, Download, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import Table from '../components/ui/Table';
 import { CATEGORIES } from '../config/constants';
 import { istMonth } from '../utils/ist';
+import AnnualPendingReport from '../components/Reports/AnnualPendingReport';
+import SmeReport from '../components/Reports/SmeReport';
+import CompanyAuditReport from '../components/Reports/CompanyAuditReport';
+import SalespersonMatrix from '../components/Reports/SalespersonMatrix';
 
 const EMPTY_FILTERS = { category: '', status: '', from: '', to: '', sales_user_id: '' };
 
 export default function Reports() {
   const toast = useToast();
   const navigate = useNavigate();
+  const { readOnly } = useAuth();
   const [activeTab, setActiveTab] = useState('category');
   const [salesperson, setSalesperson] = useState([]);
+  const [salesView, setSalesView] = useState('month');
+  const [salesMatrix, setSalesMatrix] = useState(null);
+  const [loadingMatrix, setLoadingMatrix] = useState(false);
   const [bankWise, setBankWise] = useState([]);
   const [pending, setPending] = useState([]);
   const [categoryData, setCategoryData] = useState({ rows: [], totals: null });
+  const [annualData, setAnnualData] = useState(null);
+  const [loadingAnnual, setLoadingAnnual] = useState(true);
+  const [smeData, setSmeData] = useState(null);
+  const [loadingSme, setLoadingSme] = useState(true);
   const [salespeople, setSalespeople] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -52,6 +65,35 @@ export default function Reports() {
   }, [toast, selectedMonth]);
 
   useEffect(() => {
+    if (activeTab !== 'salesperson' || salesView !== 'matrix') return;
+    let cancelled = false;
+    setLoadingMatrix(true);
+    api.reports.salespersonMatrix()
+      .then((d) => { if (!cancelled) setSalesMatrix(d); })
+      .catch(() => { if (!cancelled) toast.error('Failed to load month-wise salesperson report'); })
+      .finally(() => { if (!cancelled) setLoadingMatrix(false); });
+    return () => { cancelled = true; };
+  }, [activeTab, salesView, toast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.reports.pendingAnnual()
+      .then((d) => { if (!cancelled) setAnnualData(d); })
+      .catch(() => { if (!cancelled) toast.error('Failed to load annual pending payments'); })
+      .finally(() => { if (!cancelled) setLoadingAnnual(false); });
+    return () => { cancelled = true; };
+  }, [toast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.reports.sme()
+      .then((d) => { if (!cancelled) setSmeData(d); })
+      .catch(() => { if (!cancelled) toast.error('Failed to load SME report'); })
+      .finally(() => { if (!cancelled) setLoadingSme(false); });
+    return () => { cancelled = true; };
+  }, [toast]);
+
+  useEffect(() => {
     if (activeTab !== 'category') return;
     let cancelled = false;
     setLoading(true);
@@ -67,6 +109,9 @@ export default function Reports() {
     { key: 'salesperson', label: 'Salesperson Performance' },
     { key: 'bank', label: 'Bank-wise Collection' },
     { key: 'pending', label: 'Pending Payments' },
+    { key: 'annual', label: 'Annual Pending Payments' },
+    { key: 'sme', label: 'SME' },
+    { key: 'company', label: 'CA Audit (Company-wise)' },
   ];
 
   const categoryCols = [
@@ -191,7 +236,78 @@ export default function Reports() {
         </div>
       )}
 
-      {loading ? (
+      {activeTab === 'annual' ? (
+        <AnnualPendingReport data={annualData} loading={loadingAnnual} />
+      ) : activeTab === 'sme' ? (
+        <SmeReport data={smeData} loading={loadingSme} />
+      ) : activeTab === 'company' ? (
+        <CompanyAuditReport />
+      ) : activeTab === 'salesperson' ? (
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-gray-900">Salesperson Performance</h3>
+              <p className="text-xs text-gray-400 mt-0.5">
+                {salesView === 'matrix'
+                  ? 'Month-wise business by salesperson, with overall totals'
+                  : 'Business and collections for the selected month'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
+                <button
+                  onClick={() => setSalesView('month')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    salesView === 'month' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  Selected month
+                </button>
+                <button
+                  onClick={() => setSalesView('matrix')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    salesView === 'matrix' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  Month-wise totals
+                </button>
+              </div>
+              {salesView === 'month' && (
+                <button onClick={() => exportCSV(salesperson, 'salesperson-report')}
+                  className="btn-ghost flex items-center gap-1.5 text-sm">
+                  <Download size={14} /> Export CSV
+                </button>
+              )}
+            </div>
+          </CardHeader>
+          <CardBody className="p-0">
+            {salesView === 'matrix' ? (
+              <SalespersonMatrix
+                data={salesMatrix}
+                loading={loadingMatrix}
+                onRowClick={(r) => navigate(`/salesperson/${r.id}`)}
+              />
+            ) : loading ? (
+              <div className="p-4 space-y-3">
+                <div className="h-12 skeleton w-full" />
+                {[1,2,3,4,5].map(i => <div key={i} className="h-10 skeleton w-full" />)}
+              </div>
+            ) : salesperson.length > 0 ? (
+              <Table columns={salespersonCols} data={salesperson}
+                onRowClick={(r) => navigate(`/salesperson/${r.id}`)}
+              />
+            ) : (
+              <div className="text-center py-12">
+                <div className="w-14 h-14 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                  <FileText size={28} className="text-gray-300" />
+                </div>
+                <h3 className="text-sm font-medium text-gray-500 mb-1">No data yet</h3>
+                <p className="text-xs text-gray-400">Reports will populate as enrollments and payments are recorded</p>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      ) : loading ? (
         <div className="space-y-3">
           <div className="h-12 skeleton w-full" />
           {[1,2,3,4,5].map(i => <div key={i} className="h-10 skeleton w-full" />)}

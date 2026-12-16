@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Users as UsersIcon, Shield, DollarSign, Clock, UserPlus, TrendingUp, Medal, AlertCircle, KeyRound } from 'lucide-react';
+import { Search, Users as UsersIcon, Shield, DollarSign, Clock, UserPlus, TrendingUp, Medal, AlertCircle, KeyRound, Trash2 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -13,8 +13,9 @@ import { istMonth } from '../utils/ist';
 const ROLE_META = {
   admin: { label: 'Admin', icon: Shield },
   manager: { label: 'Manager' },
-  sales: { label: 'Sales Rep' },
+  sales: { label: 'Counsellor' },
   ops: { label: 'Operations' },
+  tech_support: { label: 'Tech Support' },
 };
 
 const STATUS_OPTIONS = [
@@ -27,10 +28,13 @@ const STATUS_OPTIONS = [
 
 const COLORS = ['#003B7A', '#FFC300', '#10B981', '#F59E0B', '#6366F1', '#EC4899', '#84CC16', '#14B8A6'];
 
+// Founder is not part of the team roster. Hidden here only — login/access unchanged.
+const HIDDEN_TEAM_MEMBER_IDS = [13];
+
 export default function Team() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { user: me } = useAuth();
+  const { user: me, readOnly } = useAuth();
   const [users, setUsers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -42,7 +46,9 @@ export default function Team() {
   const [adding, setAdding] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(istMonth());
   const [monthOptions, setMonthOptions] = useState([]);
-  const [newMember, setNewMember] = useState({ name: '', email: '', role: 'sales', status: 'active', password: 'neoskills@123' });
+  const [newMember, setNewMember] = useState({ name: '', email: '', role: 'sales', status: 'active', password: 'neoskills@123', joined_date: '' });
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removing, setRemoving] = useState(false);
   const [resetTarget, setResetTarget] = useState(null);
   const [resetPassword, setResetPassword] = useState('neoskills@123');
   const [resetting, setResetting] = useState(false);
@@ -64,7 +70,8 @@ export default function Team() {
 
   async function load() {
     try {
-      setUsers(await api.users.list());
+      const list = await api.users.list();
+      setUsers(list.filter((u) => !HIDDEN_TEAM_MEMBER_IDS.includes(u.id)));
       if (isManager) api.users.teamAnalytics({ month: selectedMonth }).then(setAnalytics).catch(() => {});
     } catch (e) { toast.error('Failed to load team'); }
     finally { setLoading(false); }
@@ -110,12 +117,40 @@ export default function Team() {
       const created = await api.users.create(newMember);
       toast.success(`${created.name} added (${created.email})`);
       setShowAdd(false);
-      setNewMember({ name: '', email: '', role: 'sales', status: 'active', password: 'neoskills@123' });
+      setNewMember({ name: '', email: '', role: 'sales', status: 'active', password: 'neoskills@123', joined_date: '' });
       await load();
     } catch (e) {
       toast.error(e.message);
     } finally {
       setAdding(false);
+    }
+  }
+
+  function joinedValue(u) {
+    return u.joined_date || (u.created_at || '').slice(0, 10);
+  }
+
+  function formatJoined(u) {
+    const value = joinedValue(u);
+    if (!value) return '-';
+    const d = new Date(`${value}T00:00:00Z`);
+    return Number.isNaN(d.getTime())
+      ? value
+      : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  async function handleRemove() {
+    if (!removeTarget) return;
+    setRemoving(true);
+    try {
+      await api.users.remove(removeTarget.id);
+      toast.success(`${removeTarget.name} removed from the team`);
+      setRemoveTarget(null);
+      await load();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -139,7 +174,9 @@ export default function Team() {
   };
 
   const t = analytics?.totals || {};
-  const chartData = (analytics?.users || []).map((u) => ({ name: u.name.split(' ')[0], collected: u.collected, pending: u.pending }));
+  const chartData = (analytics?.users || [])
+    .filter((u) => !HIDDEN_TEAM_MEMBER_IDS.includes(u.id))
+    .map((u) => ({ name: u.name.split(' ')[0], collected: u.collected, pending: u.pending }));
 
   return (
     <div className="space-y-5">
@@ -159,7 +196,7 @@ export default function Team() {
         </div>
       )}
 
-      {isAdmin && (
+      {!readOnly && isAdmin && (
         <div className="flex justify-end -mt-2">
           <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
             <UserPlus size={16} /> Add Member
@@ -184,7 +221,7 @@ export default function Team() {
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-teal-100 rounded-xl shrink-0"><UsersIcon size={20} className="text-teal-600" /></div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs text-gray-400 uppercase tracking-wider">Sales Reps</p>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Counsellors</p>
                 <p className="text-base sm:text-xl font-bold text-gray-900 break-words">{stats.sales}</p>
               </div>
             </div>
@@ -222,9 +259,10 @@ export default function Team() {
         </div>
         <select className="input-field w-44" value={filterRole} onChange={(e) => setFilterRole(e.target.value)}>
           <option value="">All Roles</option>
-          <option value="sales">Sales Reps</option>
+          <option value="sales">Counsellors</option>
           <option value="manager">Managers</option>
           <option value="ops">Operations</option>
+          <option value="tech_support">Tech Support</option>
           <option value="admin">Admins</option>
         </select>
         <select className="input-field w-44" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
@@ -382,16 +420,17 @@ export default function Team() {
                         </div>
                       </td>
                       <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        {isAdmin && String(u.id) !== String(me?.id) ? (
+                         {!readOnly && isAdmin && String(u.id) !== String(me?.id) ? (
                           <select
                             className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:border-primary-400"
                             value={u.role}
                             disabled={savingId === u.id}
                             onChange={(e) => handleUpdate(u, { role: e.target.value })}
                           >
-                            <option value="sales">Sales Rep</option>
+                            <option value="sales">Counsellor</option>
                             <option value="manager">Manager</option>
                             <option value="ops">Operations</option>
+                            <option value="tech_support">Tech Support</option>
                             <option value="admin">Admin</option>
                           </select>
                         ) : (
@@ -399,7 +438,7 @@ export default function Team() {
                         )}
                       </td>
                       <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        {isAdmin && String(u.id) !== String(me?.id) ? (
+                         {!readOnly && isAdmin && String(u.id) !== String(me?.id) ? (
                           <select
                             className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:border-primary-400"
                             value={u.status}
@@ -417,17 +456,37 @@ export default function Team() {
                       <td className="px-5 py-3.5 text-gray-600">{u.enrollments || 0}</td>
                       <td className="px-5 py-3.5 font-medium text-gray-900">₹{Number(u.collected || 0).toLocaleString()}</td>
                       <td className="px-5 py-3.5 text-amber-600 font-medium">₹{Number(u.pending || 0).toLocaleString()}</td>
-                      <td className="px-5 py-3.5 text-gray-500">{new Date(u.created_at).toLocaleDateString()}</td>
+                      <td className="px-5 py-3.5 text-gray-500" onClick={(e) => e.stopPropagation()}>
+                        {isAdmin ? (
+                          <input
+                            type="date"
+                            aria-label={`Joined date for ${u.name}`}
+                            className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-700 focus:outline-none focus:border-primary-400 disabled:opacity-50"
+                            value={joinedValue(u)}
+                            disabled={savingId === u.id}
+                            onChange={(e) => handleUpdate(u, { joined_date: e.target.value })}
+                          />
+                        ) : formatJoined(u)}
+                      </td>
                       {isAdmin && (
                         <td className="px-5 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                           {String(u.id) !== String(me?.id) && (
-                            <button
-                              onClick={() => openReset(u)}
-                              title={`Reset password for ${u.name}`}
-                              className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
-                            >
-                              <KeyRound size={16} />
-                            </button>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => openReset(u)}
+                                title={`Reset password for ${u.name}`}
+                                className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+                              >
+                                <KeyRound size={16} />
+                              </button>
+                              <button
+                                onClick={() => setRemoveTarget(u)}
+                                title={`Remove ${u.name} from the team`}
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
                           )}
                         </td>
                       )}
@@ -462,9 +521,10 @@ export default function Team() {
             <div>
               <label className="text-xs text-gray-500 font-medium mb-1 block">Role</label>
               <select className="input-field" value={newMember.role} onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}>
-                <option value="sales">Sales Rep</option>
+                <option value="sales">Counsellor</option>
                 <option value="manager">Manager</option>
                 <option value="ops">Operations</option>
+                <option value="tech_support">Tech Support</option>
                 <option value="admin">Admin</option>
               </select>
             </div>
@@ -474,6 +534,12 @@ export default function Team() {
                 {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="text-xs text-gray-500 font-medium mb-1 block">Joined Date</label>
+            <input type="date" className="input-field" value={newMember.joined_date}
+              onChange={(e) => setNewMember({ ...newMember, joined_date: e.target.value })} />
+            <p className="text-[11px] text-gray-400 mt-1">Leave blank to use today&apos;s date.</p>
           </div>
           <div>
             <label className="text-xs text-gray-500 font-medium mb-1 block">Password</label>
@@ -506,6 +572,22 @@ export default function Team() {
           <button onClick={handleResetPassword} disabled={resetting} className="btn-primary w-full flex items-center justify-center gap-2">
             <KeyRound size={16} /> {resetting ? 'Resetting…' : 'Reset Password'}
           </button>
+        </div>
+      </Modal>
+
+      {/* Remove employee confirmation */}
+      <Modal open={!!removeTarget} onClose={() => !removing && setRemoveTarget(null)} title="Remove Team Member" size="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">
+            Remove <span className="font-semibold text-gray-900">{removeTarget?.name}</span> from the team?
+            They will be signed out and hidden from the team list. Their past enrollments, payments and attendance stay intact.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <button onClick={() => setRemoveTarget(null)} disabled={removing} className="btn-secondary">Cancel</button>
+            <button onClick={handleRemove} disabled={removing} className="btn-danger flex items-center gap-2">
+              <Trash2 size={15} /> {removing ? 'Removing…' : 'Remove Employee'}
+            </button>
+          </div>
         </div>
       </Modal>
     </div>

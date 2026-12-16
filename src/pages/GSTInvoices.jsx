@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Plus, Search, FileText, Download, Pencil, Trash2, Save, X, ArrowLeft, Settings2,
+  Plus, Search, FileText, Download, Pencil, Trash2, Save, X, ArrowLeft, Settings2, Printer, Upload, FileCheck2,
+  ChevronDown, ChevronRight,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
@@ -9,10 +10,77 @@ import { useAuth } from '../context/AuthContext';
 import { Card, CardBody } from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Modal from '../components/ui/Modal';
+import GstInvoiceDocument from '../components/GstInvoiceDocument';
+import QuotationDocument from '../components/QuotationDocument';
 import { INDIAN_STATES } from '../constants/states';
 import { istDate } from '../utils/ist';
 
 const EMPTY_ITEM = { description: '', participants: 1, unit_price: '' };
+const DOC_DEFAULTS = {
+  docType: 'invoice',
+  taxMode: 'exclusive',
+  taxRate: 18,
+  currency: 'INR',
+  color: '#1f4e79',
+  fontSize: 13,
+  logo: '',
+  terms: '',
+};
+const DOC_LABELS = { invoice: 'Tax Invoice', proforma: 'Proforma Invoice', quotation: 'Quotation' };
+const PAGE_TITLES = { all: 'GST Documents', invoice: 'Tax Invoices', proforma: 'Proforma Invoices', quotation: 'Quotations' };
+const CREATE_LABELS = { invoice: 'Create Invoice', proforma: 'Create Proforma', quotation: 'Create Quotation' };
+const DATE_LABELS = { invoice: 'Invoice Date', proforma: 'Proforma Date', quotation: 'Quotation Date' };
+const QUOTATION_DEFAULT_TERMS = [
+  'Prices are quoted in Indian Rupees (INR) per participant. GST is charged extra as per prevailing rates.',
+  'This quotation is valid for 15 days from the date of issue.',
+  'Payment: 100% advance before commencement of training, by bank transfer to the account given.',
+  'Training dates, duration and delivery mode will be confirmed by mutual agreement.',
+  'Any change in scope, duration or delivery mode may be re-quoted.',
+  'Subject to Pune jurisdiction.',
+].join('\n');
+const DOC_TYPE_BADGES = {
+  invoice: { status: 'approved', label: 'Tax Invoice' },
+  proforma: { status: 'started', label: 'Proforma' },
+  quotation: { status: 'planned', label: 'Quotation' },
+};
+const STATUS_OPTIONS = {
+  invoice: [{ value: 'unpaid', label: 'Unpaid' }, { value: 'paid', label: 'Paid' }],
+  proforma: [{ value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' }],
+  quotation: [
+    { value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' },
+    { value: 'accepted', label: 'Accepted' }, { value: 'rejected', label: 'Rejected' },
+  ],
+};
+
+function normalizeDocType(value) {
+  const v = String(value || '').toLowerCase();
+  if (v === 'quotation' || v.includes('quotation')) return 'quotation';
+  if (v === 'proforma' || v.includes('proforma')) return 'proforma';
+  return 'invoice';
+}
+
+function addDaysISO(value, days) {
+  const d = new Date(value || Date.now());
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function dateInput(value) {
+  if (!value) return '';
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const d = new Date(text);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function settingsTermsText(settings) {
+  const list = Array.isArray(settings?.terms)
+    ? settings.terms
+    : (() => { try { return JSON.parse(settings?.terms || '[]'); } catch { return []; } })();
+  return list.join('\n');
+}
 
 function emptyForm() {
   return {
@@ -32,14 +100,20 @@ function emptyForm() {
     items: [{ ...EMPTY_ITEM }],
     collected: '',
     collectedOn: false,
+    valid_until: '',
+    subject: '',
+    intro_text: '',
+    acceptance_text: '',
+    enrollment_id: null,
   };
 }
 
 function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
 const cNum = (n) => (n === '' || n == null ? '' : Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
 
-function computeGst(form, settings) {
-  const rate = Number(settings.tax_rate) || 18;
+function computeGst(form, settings, doc = {}) {
+  const rate = Number(doc.taxRate ?? settings.tax_rate) || 18;
+  const inclusive = doc.taxMode === 'inclusive';
   const exportBill = String(form.state_code || '') === '99';
   const sameState = !exportBill && (String(form.state_code || '') === String(settings.state_code || ''));
   const items = (form.items || []).map((it) => {
@@ -47,35 +121,36 @@ function computeGst(form, settings) {
     const unit_price = Number(it.unit_price) || 0;
     return { ...it, participants, unit_price, amount: round2(participants * unit_price) };
   });
-  const subtotal = round2(items.reduce((s, it) => s + it.amount, 0));
+  const gross = round2(items.reduce((s, it) => s + it.amount, 0));
+  let taxable = gross;
+  let gst = 0;
+  if (!exportBill) gst = inclusive ? round2(gross - gross / (1 + rate / 100)) : round2(gross * (rate / 100));
+  if (inclusive) taxable = round2(gross - gst);
 
   let cgst = 0, sgst = 0, igst = 0;
-  if (!exportBill) {
-    const gst = round2(subtotal * (rate / 100));
-    if (sameState) {
-      cgst = round2(gst / 2);
-      sgst = round2(gst - cgst);
-    } else {
-      igst = gst;
-    }
+  if (sameState) {
+    cgst = round2(gst / 2);
+    sgst = round2(gst - cgst);
+  } else if (!exportBill) {
+    igst = gst;
   }
-  const sum = round2(subtotal + cgst + sgst + igst);
+  const sum = round2(taxable + cgst + sgst + igst);
   const total = Math.round(sum);
   const roundOff = round2(total - sum);
   return {
-    items, subtotal, total, roundOff,
+    items, subtotal: taxable, gross, total, roundOff,
     exportBill, sameState,
     cgst, sgst, igst,
     cgstRate: sameState ? round2(rate / 2) : 0,
     sgstRate: sameState ? round2(rate / 2) : 0,
     igstRate: !sameState && !exportBill ? rate : 0,
-    hasTax: !exportBill && subtotal > 0,
+    hasTax: !exportBill && gst > 0,
   };
 }
 
 export default function GSTInvoices() {
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState('register');
   const [form, setForm] = useState(emptyForm());
@@ -83,18 +158,25 @@ export default function GSTInvoices() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [settings, setSettings] = useState({ tax_rate: 18, state_code: '27', prefix: 'NS', sac: '999293', inclusive: true });
+  const [doc, setDoc] = useState({ ...DOC_DEFAULTS });
   const [enrollments, setEnrollments] = useState([]);
+  const [pendingEnrolls, setPendingEnrolls] = useState([]);
+  const [pendingLoading, setPendingLoading] = useState(false);
+  const [showAwaiting, setShowAwaiting] = useState(false);
   const [enrollSearch, setEnrollSearch] = useState('');
   const [showEnrollPicker, setShowEnrollPicker] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(null);
+  const logoRef = useRef(null);
+  const jsonRef = useRef(null);
 
-  const load = useCallback(async (p = 1, s = '') => {
+  const load = useCallback(async (p = 1, s = '', t = 'all') => {
     try {
       setLoading(true);
-      const data = await api.gstInvoices.list({ page: p, limit: 20, search: s });
+      const data = await api.gstInvoices.list({ page: p, limit: 20, search: s, type: t === 'all' ? '' : t });
       setInvoices(data.invoices || []);
       setTotal(data.total || 0);
     } catch (e) { toast.error(e.message); }
@@ -102,14 +184,60 @@ export default function GSTInvoices() {
   }, [toast]);
 
   useEffect(() => {
-    if (mode === 'register') load(page, search);
-  }, [mode, page, search, load]);
+    if (mode === 'register') load(page, search, typeFilter);
+  }, [mode, page, search, typeFilter, load]);
 
-  useEffect(() => {
-    api.gstSettings.get().then(setSettings).catch(() => {});
+  const loadPendingEnrollments = useCallback(async () => {
+    try {
+      setPendingLoading(true);
+      const list = await api.gstInvoices.pendingEnrollments();
+      setPendingEnrolls(list || []);
+    } catch (e) { /* non-fatal */ }
+    finally { setPendingLoading(false); }
   }, []);
 
-  function set(patch) { setForm((f) => ({ ...f, ...patch })); }
+  useEffect(() => {
+    if (mode === 'register') loadPendingEnrollments();
+  }, [mode, typeFilter, loadPendingEnrollments]);
+
+  useEffect(() => {
+    api.gstSettings.get().then((s) => {
+      setSettings(s);
+      setDoc((d) => ({ ...d, terms: d.terms || settingsTermsText(s) }));
+    }).catch(() => {});
+  }, []);
+
+  function set(patch) { setForm((f) => ({ ...f, ...(typeof patch === 'function' ? patch(f) : patch) })); }
+  function patchDoc(patch) { setDoc((d) => ({ ...d, ...patch })); }
+
+  function changeDocType(value) {
+    setDoc((d) => ({
+      ...d,
+      docType: value,
+      terms: value === 'quotation' && (!d.terms || d.terms === settingsTermsText(settings))
+        ? QUOTATION_DEFAULT_TERMS
+        : d.terms,
+    }));
+    setForm((f) => {
+      const allowed = STATUS_OPTIONS[value].map((o) => o.value);
+      return {
+        ...f,
+        status: allowed.includes(f.status) ? f.status : allowed[0],
+        valid_until: value === 'quotation'
+          ? (f.valid_until || addDaysISO(f.invoice_date, 15))
+          : '',
+      };
+    });
+  }
+
+  function handleLogoFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => patchDoc({ logo: reader.result });
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
 
   function updateItem(index, patch) {
     setForm((f) => {
@@ -125,12 +253,20 @@ export default function GSTInvoices() {
   function onCollectedChange(v) {
     set({ collected: v });
     if (v && Number(v) > 0) {
-      const rate = Number(settings.tax_rate) || 18;
-      updateItem(0, { unit_price: round2(Number(v) / (1 + rate / 100)) });
+      updateItem(0, { unit_price: round2(Number(v)) });
+      patchDoc({ taxMode: 'inclusive', taxRate: doc.taxRate || Number(settings.tax_rate) || 18 });
     }
   }
 
   function openEnrollPicker() {
+    // For tax invoices only GST-bank enrollments that still need an invoice
+    // are offered; other document types keep the full enrollment list.
+    if (doc.docType === 'invoice') {
+      if (!pendingEnrolls.length) loadPendingEnrollments();
+      setEnrollments(pendingEnrolls);
+      setShowEnrollPicker(true);
+      return;
+    }
     api.enrollments.list({}).then((en) => { setEnrollments(en); setShowEnrollPicker(true); }).catch(() => {});
   }
 
@@ -138,13 +274,46 @@ export default function GSTInvoices() {
     setForm((f) => ({
       ...f,
       id: f.id,
+      enrollment_id: en.id,
       student_name: en.student_name || '',
       city: en.student_city || '',
       items: [{ description: en.course_name || 'Training Service', participants: 1, unit_price: en.total_amount || '' }],
-      state_name: '', state_code: '',
+      state_name: settings.state || '',
+      state_code: settings.state_code || '',
+      bank_account_name: en.bank_account_name || '',
+      bank_account_number: en.bank_account_number || '',
+      bank_ifsc: en.bank_ifsc || '',
     }));
     setShowEnrollPicker(false);
     setEnrollSearch('');
+  }
+
+  function createFromEnrollment(en) {
+    setForm({
+      ...emptyForm(),
+      enrollment_id: en.id,
+      student_name: en.student_name || '',
+      city: en.student_city || '',
+      reference: `Enrollment #${en.id}`,
+      status: Number(en.pending_amount) > 0 ? 'unpaid' : 'paid',
+      items: [{ description: en.course_name || 'Training Service', participants: 1, unit_price: en.total_amount || '' }],
+      state_name: settings.state || '',
+      state_code: settings.state_code || '',
+      bank_account_name: en.bank_account_name || '',
+      bank_account_number: en.bank_account_number || '',
+      bank_ifsc: en.bank_ifsc || '',
+    });
+    setDoc({
+      ...DOC_DEFAULTS,
+      docType: 'invoice',
+      // The enrollment amount is the money actually received, so the invoice
+      // total must match it — GST is already included in that amount.
+      taxMode: 'inclusive',
+      taxRate: Number(settings.tax_rate) || 18,
+      terms: settingsTermsText(settings),
+    });
+    setShowAwaiting(false);
+    setMode('create');
   }
 
   const filteredEnrollments = enrollments.filter((en) => {
@@ -155,7 +324,18 @@ export default function GSTInvoices() {
   }).slice(0, 30);
 
   function handleNew() {
-    setForm(emptyForm());
+    const targetType = typeFilter === 'all' ? 'invoice' : typeFilter;
+    setForm({
+      ...emptyForm(),
+      status: STATUS_OPTIONS[targetType][0].value,
+      valid_until: targetType === 'quotation' ? addDaysISO(istDate(), 15) : '',
+    });
+    setDoc({
+      ...DOC_DEFAULTS,
+      docType: targetType,
+      taxRate: Number(settings.tax_rate) || 18,
+      terms: targetType === 'quotation' ? QUOTATION_DEFAULT_TERMS : settingsTermsText(settings),
+    });
     setMode('create');
   }
 
@@ -170,17 +350,29 @@ export default function GSTInvoices() {
         sac: form.sac || settings.sac,
         prefix: settings.prefix,
         state: form.state_name,
+        doc_type: doc.docType,
+        valid_until: doc.docType === 'quotation' ? (form.valid_until || addDaysISO(form.invoice_date, 15)) : null,
+        tax_mode: doc.taxMode,
+        tax_rate: doc.taxRate,
+        currency: doc.currency,
+        theme_color: doc.color,
+        font_size: doc.fontSize,
+        logo_data: doc.logo,
+        terms_override: doc.terms,
       };
       delete payload.id;
       if (form.id) {
         await api.gstInvoices.update(form.id, payload);
-        toast.success('Invoice updated');
+        toast.success(`${DOC_LABELS[doc.docType]} updated`);
       } else {
         const saved = await api.gstInvoices.create(payload);
-        toast.success(`Invoice ${saved.invoice_number} created`);
+        toast.success(`${DOC_LABELS[doc.docType]} ${saved.invoice_number} created`);
         setForm(emptyForm());
       }
-      await load(1, '');
+      const nextFilter = typeFilter === 'all' ? 'all' : doc.docType;
+      setTypeFilter(nextFilter);
+      await load(1, '', nextFilter);
+      loadPendingEnrollments();
       setMode('register');
     } catch (e) { toast.error(e.message); }
     finally { setSaving(false); }
@@ -188,38 +380,150 @@ export default function GSTInvoices() {
 
   async function handleEdit(r) {
     const items = Array.isArray(r.items) && r.items.length ? r.items : [{ ...EMPTY_ITEM }];
-    setForm({ ...emptyForm(), ...r, id: r.id, state_name: r.state || '', state_code: r.state_code || '', items, collected: '', collectedOn: false });
+    const savedRate = Number(r.igst_rate || 0) || Number(r.cgst_rate || 0) + Number(r.sgst_rate || 0);
+    setForm({
+      ...emptyForm(), ...r, id: r.id, invoice_date: dateInput(r.invoice_date),
+      state_name: r.state || '', state_code: r.state_code || '',
+      items, collected: '', collectedOn: false, valid_until: dateInput(r.valid_until),
+    });
+    setDoc({
+      ...DOC_DEFAULTS,
+      docType: normalizeDocType(r.doc_type),
+      taxMode: r.tax_mode || 'exclusive',
+      taxRate: savedRate || Number(r.tax_rate) || Number(settings.tax_rate) || 18,
+      currency: r.currency || 'INR',
+      color: r.theme_color || '#1f4e79',
+      fontSize: Number(r.font_size) || 13,
+      logo: r.logo_data || '',
+      terms: r.terms_override
+        || (normalizeDocType(r.doc_type) === 'quotation' ? QUOTATION_DEFAULT_TERMS : settingsTermsText(settings)),
+    });
     setMode('create');
   }
 
   async function handleDelete(r) {
-    if (!window.confirm(`Delete invoice ${r.invoice_number}?`)) return;
+    if (!window.confirm(`Delete document ${r.invoice_number}?`)) return;
     try {
       await api.gstInvoices.remove(r.id);
-      toast.success('Invoice deleted');
-      await load(page, search);
+      toast.success('Document deleted');
+      await load(page, search, typeFilter);
+    } catch (e) { toast.error(e.message); }
+  }
+
+  async function handleConvert(r) {
+    if (!window.confirm(`Convert ${r.invoice_number} to a Tax Invoice?`)) return;
+    try {
+      const saved = await api.gstInvoices.convert(r.id);
+      toast.success(`Tax invoice ${saved.invoice_number} created`);
+      const nextFilter = typeFilter === 'all' ? 'all' : 'invoice';
+      setTypeFilter(nextFilter);
+      await load(1, '', nextFilter);
+      setMode('register');
     } catch (e) { toast.error(e.message); }
   }
 
   async function handleDownload(r) {
     setDownloading(r.id);
     try {
-      await api.gstInvoices.downloadPdf(r.id, `GST-${r.invoice_number}.pdf`);
+      const type = normalizeDocType(r.doc_type);
+      const label = type === 'quotation' ? 'Quotation' : type === 'proforma' ? 'Proforma' : 'GST';
+      await api.gstInvoices.downloadPdf(r.id, `${label}-${r.invoice_number}.pdf`);
     } catch (e) { toast.error(e.message); }
     finally { setDownloading(null); }
   }
 
-  const c = computeGst(form, settings);
+  const c = computeGst(form, settings, doc);
+  // Enrollment invoices carry the bank account the money landed in; use it in
+  // the preview instead of the generic GST-settings bank.
+  const previewSettings = {
+    ...settings,
+    bank_account_name: form.bank_account_name || settings.bank_account_name,
+    bank_account_number: form.bank_account_number || settings.bank_account_number,
+    bank_ifsc: form.bank_account_name ? (form.bank_ifsc || '') : settings.bank_ifsc,
+  };
+
+  function handleSaveJson() {
+    const payload = {
+      dtype: doc.docType,
+      tmode: doc.taxMode,
+      trate: doc.taxRate,
+      cur: doc.currency,
+      col: doc.color,
+      fs: doc.fontSize,
+      logo: doc.logo,
+      company: [settings.entity_name, settings.address, settings.website, settings.phone, `GSTIN: ${settings.gstin || ''}`].filter(Boolean).join('\n'),
+      party: [form.student_name, form.company, form.location, `GSTIN: ${form.customer_gstin || '-'}`].filter(Boolean).join('\n'),
+      details: [`${DOC_LABELS[doc.docType]} No.: ${form.invoice_number || ''}`, `Date: ${form.invoice_date || ''}`, `Reference: ${form.reference || ''}`].join('\n'),
+      bank: [settings.bank_account_name, settings.bank_account_number, settings.bank_ifsc].filter(Boolean).join('\n'),
+      terms: doc.terms,
+      items: c.items.map((it) => ({ desc: it.description || '', sac: form.sac || settings.sac, qty: it.participants, rate: it.unit_price })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(form.invoice_number || doc.docType).replace(/[^a-z0-9]+/gi, '_')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleLoadJson(file) {
+    try {
+      const d = JSON.parse(await file.text());
+      const party = String(d.party || '');
+      const partyLines = party.split('\n');
+      const details = String(d.details || '');
+      const match = (re) => details.match(re)?.[1]?.trim() || '';
+      const dateValue = match(/Date:\s*(.+)/i);
+      const parsedDate = dateValue ? new Date(dateValue) : null;
+      patchDoc({
+        docType: normalizeDocType(d.dtype || doc.docType),
+        taxMode: d.tmode === 'inclusive' ? 'inclusive' : d.tmode === 'exclusive' ? 'exclusive' : doc.taxMode,
+        taxRate: Number(d.trate) || doc.taxRate,
+        currency: d.cur || doc.currency,
+        color: d.col || doc.color,
+        fontSize: Number(d.fs) || doc.fontSize,
+        logo: d.logo || doc.logo,
+        terms: d.terms || doc.terms,
+      });
+      set((f) => ({
+        ...f,
+        student_name: partyLines[0] || f.student_name,
+        company: partyLines[1] || f.company,
+        location: partyLines[2] || f.location,
+        customer_gstin: party.match(/GSTIN:\s*(.+)/i)?.[1]?.trim() || f.customer_gstin,
+        state_code: party.match(/State Code:\s*(\d+)/i)?.[1] || f.state_code,
+        reference: match(/Reference:\s*(.+)/i) || f.reference,
+        invoice_date: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString().slice(0, 10) : f.invoice_date,
+        items: Array.isArray(d.items) && d.items.length
+          ? d.items.map((it) => ({
+            description: it.desc || it.description || '',
+            participants: Number(it.qty ?? it.participants) || 1,
+            unit_price: Number(String(it.rate ?? it.unit_price ?? '').replace(/[^0-9.-]/g, '')) || '',
+          }))
+          : f.items,
+      }));
+      toast.success('JSON loaded into invoice');
+    } catch { toast.error('Invalid JSON file'); }
+  }
 
   const statusBadge = (s) => ({
     paid: <Badge status="approved">PAID</Badge>,
     unpaid: <Badge status="pending">UNPAID</Badge>,
     cancelled: <Badge status="rejected">CANCELLED</Badge>,
+    draft: <Badge status="inactive">DRAFT</Badge>,
+    sent: <Badge status="started">SENT</Badge>,
+    accepted: <Badge status="approved">ACCEPTED</Badge>,
+    rejected: <Badge status="rejected">REJECTED</Badge>,
   }[s] || String(s || '').toUpperCase());
 
   const columns = [
-    { key: 'invoice_number', label: 'Invoice No.', render: (r) => <span className="font-semibold text-gray-900">{r.invoice_number}</span> },
-    { key: 'invoice_date', label: 'Date', render: (r) => new Date(r.invoice_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) },
+    { key: 'doc_type', label: 'Type', render: (r) => {
+      const meta = DOC_TYPE_BADGES[normalizeDocType(r.doc_type)];
+      return <Badge status={meta.status}>{meta.label}</Badge>;
+    } },
+    { key: 'invoice_number', label: 'Document No.', render: (r) => <span className="font-semibold text-gray-900">{r.invoice_number}</span> },
+    { key: 'invoice_date', label: 'Date', render: (r) => new Date(r.invoice_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) },
     { key: 'student_name', label: 'Customer', render: (r) => <div><p className="font-medium">{r.student_name}</p>{r.company && <p className="text-xs text-gray-400">{r.company}</p>}</div> },
     { key: 'state', label: 'State', render: (r) => r.state || <span className="text-gray-400">—</span> },
     { key: 'subtotal', label: 'Taxable', render: (r) => `₹${Number(r.subtotal).toLocaleString()}` },
@@ -236,32 +540,48 @@ export default function GSTInvoices() {
         <button onClick={() => handleDownload(r)} disabled={downloading === r.id} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-primary-600" title="Download PDF">
           <Download size={15} />
         </button>
-        <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-blue-600" title="Edit">
-          <Pencil size={15} />
-        </button>
-        <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
-          <Trash2 size={15} />
-        </button>
+        {!readOnly && (
+          <>
+            {normalizeDocType(r.doc_type) !== 'invoice' && (
+              <button onClick={() => handleConvert(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-emerald-600" title="Convert to Tax Invoice">
+                <FileCheck2 size={15} />
+              </button>
+            )}
+            <button onClick={() => handleEdit(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-blue-600" title="Edit">
+              <Pencil size={15} />
+            </button>
+            <button onClick={() => handleDelete(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-red-600" title="Delete">
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
       </div>
     ) },
   ];
 
-  const showCollectedField = form.collectedOn || settings.inclusive;
+  const showCollectedField = doc.docType !== 'quotation'
+    && (form.collectedOn || settings.inclusive || doc.taxMode === 'inclusive');
+  const activeType = typeFilter === 'all' ? null : typeFilter;
+  const pageTitle = PAGE_TITLES[typeFilter] || PAGE_TITLES.all;
+  const countLabel = activeType ? DOC_LABELS[activeType].toLowerCase() : 'document';
+  const createLabel = activeType ? CREATE_LABELS[activeType] : 'New Document';
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">GST Invoices</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{total} invoice{total !== 1 ? 's' : ''}</p>
+          <h1 className="text-2xl font-bold text-gray-900">{mode === 'create' ? DOC_LABELS[doc.docType] : pageTitle}</h1>
+          <p className="text-sm text-gray-400 mt-0.5">{total} {countLabel}{total !== 1 ? 's' : ''}</p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => navigate('/gst-settings')} className="btn-secondary flex items-center gap-2">
             <Settings2 size={16} /> Settings
           </button>
-          <button onClick={handleNew} className="btn-primary flex items-center gap-2 shadow-sm">
-            <Plus size={16} /> New Invoice
-          </button>
+          {!readOnly && mode === 'register' && (
+            <button onClick={handleNew} className="btn-primary flex items-center gap-2 shadow-sm">
+              <Plus size={16} /> {createLabel}
+            </button>
+          )}
         </div>
       </div>
 
@@ -271,12 +591,12 @@ export default function GSTInvoices() {
             <Card>
               <CardBody className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-semibold text-gray-900">{form.id ? 'Edit Invoice' : 'New GST Invoice'}</h3>
+                  <h3 className="font-semibold text-gray-900">{form.id ? 'Edit' : 'New'} {DOC_LABELS[doc.docType]}</h3>
                   <button onClick={() => setMode('register')} className="btn-secondary text-xs flex items-center gap-1.5"><ArrowLeft size={13} /> Back</button>
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="text-xs text-gray-500 font-medium mb-1 block">Invoice Date</label>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">{DATE_LABELS[doc.docType]}</label>
                     <input type="date" className="input-field" value={form.invoice_date} onChange={(e) => set({ invoice_date: e.target.value })} />
                   </div>
                   <div>
@@ -286,9 +606,18 @@ export default function GSTInvoices() {
                   <div>
                     <label className="text-xs text-gray-500 font-medium mb-1 block">Status</label>
                     <select className="input-field" value={form.status} onChange={(e) => set({ status: e.target.value })}>
-                      <option value="paid">Paid</option><option value="unpaid">Unpaid</option><option value="cancelled">Cancelled</option>
+                      {STATUS_OPTIONS[doc.docType].map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                      {!STATUS_OPTIONS[doc.docType].some((s) => s.value === form.status) && form.status && (
+                        <option value={form.status}>{String(form.status).toUpperCase()}</option>
+                      )}
                     </select>
                   </div>
+                  {doc.docType === 'quotation' && (
+                    <div>
+                      <label className="text-xs text-gray-500 font-medium mb-1 block">Valid Until</label>
+                      <input type="date" className="input-field" value={form.valid_until || ''} onChange={(e) => set({ valid_until: e.target.value })} />
+                    </div>
+                  )}
                 </div>
 
                 <button onClick={openEnrollPicker} className="btn-secondary w-full text-xs py-2">Pick from Enrollments…</button>
@@ -355,7 +684,7 @@ export default function GSTInvoices() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <input className="input-field w-16 text-right" placeholder="No." type="number" value={item.participants}
                         onChange={(e) => updateItem(index, { participants: e.target.value })} />
-                      <input className="input-field flex-1 min-w-[120px] text-right" placeholder="Unit price (taxable ₹)" type="number" value={item.unit_price}
+                      <input className="input-field flex-1 min-w-[120px] text-right" placeholder={doc.taxMode === 'inclusive' ? 'Unit price (incl. tax ₹)' : 'Unit price (taxable ₹)'} type="number" value={item.unit_price}
                         onChange={(e) => updateItem(index, { unit_price: e.target.value })} />
                       <span className="w-24 text-right text-sm font-medium text-gray-700">₹{cNum((Number(item.participants) || 1) * (Number(item.unit_price) || 0))}</span>
                     </div>
@@ -365,88 +694,241 @@ export default function GSTInvoices() {
               </CardBody>
             </Card>
 
+            {doc.docType === 'quotation' && (
+              <Card>
+                <CardBody className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-gray-900">Quotation content</h3>
+                    <span className="text-[11px] text-gray-400">Shown on the quotation template</span>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Subject</label>
+                    <input className="input-field" value={form.subject}
+                      onChange={(e) => set({ subject: e.target.value })}
+                      placeholder={`Quotation for Training Services for ${form.student_name || 'Customer'} Team Members`} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Introduction</label>
+                    <textarea className="input-field min-h-[72px]" value={form.intro_text}
+                      onChange={(e) => set({ intro_text: e.target.value })}
+                      placeholder={`Dear Sir/Madam, thank you for your enquiry. We are pleased to submit our quotation for training services for ${form.student_name || 'your team'}, as detailed below.`} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Customer acceptance line</label>
+                    <input className="input-field" value={form.acceptance_text}
+                      onChange={(e) => set({ acceptance_text: e.target.value })}
+                      placeholder="We accept this quotation for the participants listed above." />
+                  </div>
+                </CardBody>
+              </Card>
+            )}
+
+            <Card>
+              <CardBody className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-gray-900">Document setup</h3>
+                  <span className="text-[11px] text-gray-400">{DOC_LABELS[doc.docType]} template</span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Document</label>
+                    <select className="input-field" value={doc.docType} onChange={(e) => changeDocType(e.target.value)}>
+                      <option value="invoice">Tax Invoice</option>
+                      <option value="proforma">Proforma Invoice</option>
+                      <option value="quotation">Quotation</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Tax</label>
+                    <select className="input-field" value={doc.taxMode} onChange={(e) => patchDoc({ taxMode: e.target.value })}>
+                      <option value="exclusive">Extra</option>
+                      <option value="inclusive">Included</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Rate %</label>
+                    <input className="input-field" type="number" min="0" max="100" step="0.01" value={doc.taxRate}
+                      onChange={(e) => patchDoc({ taxRate: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Currency</label>
+                    <select className="input-field" value={doc.currency} onChange={(e) => patchDoc({ currency: e.target.value })}>
+                      <option value="INR">INR</option><option value="USD">USD</option>
+                      <option value="EUR">EUR</option><option value="GBP">GBP</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Colour</label>
+                    <input className="input-field h-[38px] p-1" type="color" value={doc.color || '#1f4e79'}
+                      onChange={(e) => patchDoc({ color: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Font</label>
+                    <input className="input-field" type="number" min="10" max="18" step="1" value={doc.fontSize}
+                      onChange={(e) => patchDoc({ fontSize: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">SAC / HSN</label>
+                    <input className="input-field" value={form.sac} onChange={(e) => set({ sac: e.target.value })} placeholder={settings.sac || '999293'} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Logo</label>
+                    <label className="btn-secondary cursor-pointer flex items-center justify-center gap-1.5 h-[38px] text-xs">
+                      <Upload size={13} /> Upload
+                      <input ref={logoRef} type="file" accept="image/*" hidden onChange={handleLogoFile} />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary text-xs flex items-center gap-1.5" onClick={handleSaveJson}>
+                    <Download size={13} /> Save JSON
+                  </button>
+                  <button type="button" className="btn-secondary text-xs flex items-center gap-1.5" onClick={() => jsonRef.current?.click()}>
+                    <Upload size={13} /> Load JSON
+                  </button>
+                  <input ref={jsonRef} type="file" accept="application/json,.json" hidden onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleLoadJson(file);
+                    e.target.value = '';
+                  }} />
+                  <button type="button" className="btn-secondary text-xs flex items-center gap-1.5" onClick={() => window.print()}>
+                    <Printer size={13} /> Print / PDF
+                  </button>
+                </div>
+
+                <div>
+                  <label className="text-xs text-gray-500 font-medium mb-1 block">Terms</label>
+                  <textarea className="input-field min-h-[92px]" value={doc.terms}
+                    onChange={(e) => patchDoc({ terms: e.target.value })}
+                    placeholder="One term per line" />
+                  <p className="text-[11px] text-gray-400 mt-1">Leave blank to use GST settings terms.</p>
+                </div>
+              </CardBody>
+            </Card>
+
             <div className="flex items-center gap-3 justify-end">
               <button onClick={handleSave} disabled={saving} className="btn-primary flex items-center gap-2">
-                <Save size={16} /> {saving ? 'Saving…' : form.id ? 'Update Invoice' : 'Save Invoice'}
+                <Save size={16} /> {saving ? 'Saving…' : form.id ? `Update ${DOC_LABELS[doc.docType]}` : `Save ${DOC_LABELS[doc.docType]}`}
               </button>
             </div>
           </div>
 
-          <div className="xl:sticky xl:top-6">
+          <div>
             <Card>
               <CardBody className="p-3">
-                <h3 className="font-semibold text-gray-900 mb-2">Live Preview</h3>
-                <div className="border border-gray-200 rounded-xl bg-white overflow-hidden text-xs">
-                  <div className="bg-gray-50 px-4 py-3 border-b border-gray-100">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-bold text-gray-900">{settings.entity_name || 'NeoSkills'}</p>
-                        <p className="text-gray-500 mt-0.5 max-w-[220px]">{settings.address}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-gray-900">TAX INVOICE</p>
-                        <p className="text-gray-500 mt-0.5">{form.id ? form.invoice_number : 'New invoice'}</p>
-                        <p className="text-gray-500">{form.invoice_date ? new Date(form.invoice_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="px-4 py-3">
-                    <div className="flex items-start justify-between mb-2">
-                      <div>
-                        <p className="font-bold text-gray-900">{form.student_name || 'Customer name'}</p>
-                        {form.company && <p className="text-gray-500">{form.company}</p>}
-                        {form.location && <p className="text-gray-500">{form.location}</p>}
-                        {form.state_name && <p className="text-gray-500">{form.state_name}{form.state_code ? ` (${form.state_code})` : ''}</p>}
-                        {form.customer_gstin && <p className="text-gray-500">GSTIN: {form.customer_gstin}</p>}
-                      </div>
-                      <div className="text-right text-gray-500 shrink-0">GST: {settings.gstin}</div>
-                    </div>
-                    <table className="w-full">
-                      <thead>
-                        <tr className="bg-gray-900 text-white">
-                          <th className="text-left px-2 py-1.5">DESCRIPTION</th>
-                          <th className="text-right px-2 py-1.5">NO.</th>
-                          <th className="text-right px-2 py-1.5">UNIT</th>
-                          <th className="text-right px-2 py-1.5">AMOUNT</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {c.items.map((it, i) => (
-                          <tr key={i} className={i % 2 ? 'bg-gray-50' : ''}>
-                            <td className="px-2 py-1.5">{it.description || '—'}</td>
-                            <td className="px-2 py-1.5 text-right">{it.participants}</td>
-                            <td className="px-2 py-1.5 text-right">₹{cNum(it.unit_price)}</td>
-                            <td className="px-2 py-1.5 text-right font-medium">₹{cNum(it.amount)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="flex justify-end mt-2">
-                      <div className="w-56 space-y-1">
-                        <div className="flex justify-between"><span className="text-gray-500">Sub-Total</span><span className="font-medium">₹{cNum(c.subtotal)}</span></div>
-                        {c.cgst > 0 && <div className="flex justify-between"><span className="text-gray-500">CGST ({c.cgstRate}%)</span><span>₹{cNum(c.cgst)}</span></div>}
-                        {c.sgst > 0 && <div className="flex justify-between"><span className="text-gray-500">SGST ({c.sgstRate}%)</span><span>₹{cNum(c.sgst)}</span></div>}
-                        {c.igst > 0 && <div className="flex justify-between"><span className="text-gray-500">IGST ({c.igstRate}%)</span><span>₹{cNum(c.igst)}</span></div>}
-                        {c.exportBill && <div className="flex justify-between"><span className="text-gray-500">IGST (0%) Export</span><span>₹0</span></div>}
-                        <div className="flex justify-between border-t border-gray-200 pt-1 font-bold text-gray-900"><span>Total</span><span>₹{cNum(c.total)}</span></div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                {doc.docType === 'quotation' ? (
+                  <QuotationDocument form={form} settings={previewSettings} totals={c} doc={doc} />
+                ) : (
+                  <GstInvoiceDocument form={form} settings={previewSettings} totals={c} doc={doc} />
+                )}
               </CardBody>
             </Card>
           </div>
         </div>
       ) : (
+        <>
+        {typeFilter === 'invoice' && (
+          <Card>
+            <CardBody className="py-3">
+              <div className="flex items-center justify-between gap-3">
+                <button onClick={() => setShowAwaiting((v) => !v)} className="flex items-center gap-2 min-w-0 text-left">
+                  {showAwaiting ? <ChevronDown size={15} className="text-gray-400 shrink-0" /> : <ChevronRight size={15} className="text-gray-400 shrink-0" />}
+                  <FileCheck2 size={16} className="text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-gray-900 text-sm">GST enrollments awaiting tax invoice</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">{pendingEnrolls.length}</span>
+                </button>
+                {showAwaiting && (
+                  <button onClick={loadPendingEnrollments} disabled={pendingLoading} className="btn-secondary text-xs px-3 py-1.5 shrink-0">Refresh</button>
+                )}
+              </div>
+              {showAwaiting && (
+                <div className="mt-3">
+                  <p className="text-xs text-gray-400 mb-3">Payments received in the GST bank account. Create the invoice here and the matching payment receipt is generated automatically.</p>
+                  {pendingLoading && pendingEnrolls.length === 0 ? (
+                    <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-10 skeleton" />)}</div>
+                  ) : pendingEnrolls.length === 0 ? (
+                    <div className="text-center py-8 text-sm text-gray-400">
+                      <FileCheck2 size={26} className="mx-auto mb-2 text-gray-300" />
+                      All GST enrollments have a tax invoice.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm min-w-[820px]">
+                        <thead>
+                          <tr className="border-b border-gray-100">
+                            {['Customer', 'Course', 'Amount', 'GST Bank', 'Payment Date', ''].map((h) => (
+                              <th key={h} className="text-left px-3 py-2.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pendingEnrolls.map((en) => (
+                            <tr key={en.id} className="border-b border-gray-50 hover:bg-gray-50/60">
+                              <td className="px-3 py-3">
+                                <p className="font-medium text-gray-900">{en.student_name}</p>
+                                {en.student_phone && <p className="text-xs text-gray-400">{en.student_phone}</p>}
+                              </td>
+                              <td className="px-3 py-3 text-gray-700">{en.course_name}</td>
+                              <td className="px-3 py-3">
+                                <p className="font-semibold text-gray-900">₹{Number(en.total_amount).toLocaleString('en-IN')}</p>
+                                {Number(en.pending_amount) > 0 && (
+                                  <p className="text-xs text-amber-600">₹{Number(en.pending_amount).toLocaleString('en-IN')} pending</p>
+                                )}
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="text-xs font-medium text-gray-700">{en.bank_account_name || '—'}</p>
+                                {en.bank_account_number && <p className="text-[10px] text-gray-400">{en.bank_account_number}</p>}
+                              </td>
+                              <td className="px-3 py-3 text-xs text-gray-500 whitespace-nowrap">
+                                {en.payment_date ? new Date(en.payment_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—'}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                {!readOnly && (
+                                  <button onClick={() => createFromEnrollment(en)} className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1">
+                                    <Plus size={13} /> Create Invoice
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        )}
         <Card>
           <CardBody>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {[
+                { value: 'all', label: 'All' },
+                { value: 'invoice', label: 'Invoices' },
+                { value: 'proforma', label: 'Proforma' },
+                { value: 'quotation', label: 'Quotations' },
+              ].map((tab) => (
+                <button key={tab.value}
+                  onClick={() => { setTypeFilter(tab.value); setPage(1); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                    typeFilter === tab.value
+                      ? 'bg-primary-600 text-white border-primary-600'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}>
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <div className="relative mb-3">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input className="input-field pl-9" placeholder="Search by invoice no, name, company…" value={search}
+              <input className="input-field pl-9" placeholder="Search by document no, name, company…" value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm min-w-[720px]">
+              <table className="w-full text-sm min-w-[980px]">
                 <thead>
                   <tr className="border-b border-gray-100">
                     {columns.map((col) => (
@@ -460,7 +942,7 @@ export default function GSTInvoices() {
                   ) : invoices.length === 0 ? (
                     <tr><td colSpan={columns.length} className="text-center py-10 text-sm text-gray-400">
                       <FileText size={28} className="mx-auto mb-2 text-gray-300" />
-                      No GST invoices yet. Create your first one.
+                      No documents found. Create your first one.
                     </td></tr>
                   ) : invoices.map((r) => (
                     <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50/60">
@@ -481,9 +963,10 @@ export default function GSTInvoices() {
             )}
           </CardBody>
         </Card>
+        </>
       )}
 
-      <Modal open={showEnrollPicker} onClose={() => setShowEnrollPicker(false)} title="Select Enrollment" size="lg">
+      <Modal open={showEnrollPicker} onClose={() => setShowEnrollPicker(false)} title={doc.docType === 'invoice' ? 'Select GST Enrollment' : 'Select Enrollment'} size="lg">
         <div className="relative mb-3">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input className="input-field pl-9" placeholder="Search by student, phone or course…" value={enrollSearch}

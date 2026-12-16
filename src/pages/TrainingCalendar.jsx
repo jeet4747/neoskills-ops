@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardBody } from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Modal from '../components/ui/Modal';
@@ -72,6 +73,7 @@ function getStatusVariant(s) {
 
 export default function TrainingCalendar() {
   const toast = useToast();
+  const { readOnly } = useAuth();
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [month, setMonth] = useState(currentMonth());
@@ -314,10 +316,14 @@ export default function TrainingCalendar() {
             </div>
 
             {/* TNT */}
-            <button onClick={() => openTNT(s)} title="Add tentative numbers per salesperson"
-              className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-purple-600 bg-purple-50 hover:bg-purple-100 rounded-lg transition-colors shrink-0">
-              TNT ({s.total_tentative || 0})
-            </button>
+            {!readOnly ? (
+              <button onClick={() => openTNT(s)} title="Add tentative numbers per salesperson"
+                className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-purple-600 bg-purple-50 hover:bg-purple-100 rounded-lg transition-colors shrink-0">
+                TNT ({s.total_tentative || 0})
+              </button>
+            ) : (
+              <span className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-purple-600 bg-purple-50 rounded-lg shrink-0">TNT ({s.total_tentative || 0})</span>
+            )}
 
             {/* Status */}
             <div className="shrink-0">
@@ -330,32 +336,40 @@ export default function TrainingCalendar() {
                 className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors">
                 View ({count})
               </button>
-              <button onClick={() => openAddCandidate(s)}
-                className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors">
-                <Plus size={12} /> Add
-              </button>
-              {s.status === 'batch_started' && (
+              {!readOnly && (
+                <button onClick={() => openAddCandidate(s)}
+                  className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors">
+                  <Plus size={12} /> Add
+                </button>
+              )}
+              {!readOnly && s.status === 'batch_started' && (
                 <button onClick={() => markCompleted(s)} title="Mark Completed"
                   className="p-1.5 text-gray-300 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors">
                   <CheckCircle2 size={14} />
                 </button>
               )}
-              {s.status === 'completed' && (
+              {!readOnly && s.status === 'completed' && (
                 <button onClick={() => reopenSession(s)} title="Reopen"
                   className="p-1.5 text-gray-300 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
                   <Undo2 size={14} />
                 </button>
               )}
-              <button onClick={() => { setInviteSession(s); setInviteChannel('whatsapp'); }} title="Send invite link"
-                className="p-1.5 text-gray-300 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors">
-                <Send size={14} />
-              </button>
-              <button onClick={() => openEdit(s)} className="p-1.5 text-gray-300 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
-                <Pencil size={14} />
-              </button>
-              <button onClick={() => setDeleting(s)} className="p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                <Trash2 size={14} />
-              </button>
+              {!readOnly && (
+                <button onClick={() => { setInviteSession(s); setInviteChannel('whatsapp'); }} title="Send invite link"
+                  className="p-1.5 text-gray-300 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors">
+                  <Send size={14} />
+                </button>
+              )}
+              {!readOnly && (
+                <button onClick={() => openEdit(s)} className="p-1.5 text-gray-300 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
+                  <Pencil size={14} />
+                </button>
+              )}
+              {!readOnly && (
+                <button onClick={() => setDeleting(s)} className="p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -384,10 +398,12 @@ export default function TrainingCalendar() {
                       {ce.pending_amount > 0 && (
                         <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">₹{parseFloat(ce.pending_amount).toLocaleString('en-IN')} due</span>
                       )}
-                      <button onClick={() => handleRemoveCandidate(s, ce)} title="Remove candidate"
-                        className="p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                        <X size={14} />
-                      </button>
+                      {!readOnly && (
+                        <button onClick={() => handleRemoveCandidate(s, ce)} title="Remove candidate"
+                          className="p-1.5 text-gray-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                          <X size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -462,9 +478,11 @@ export default function TrainingCalendar() {
             </select>
             <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
           </div>
-          <button onClick={openCreate} className="btn-primary flex items-center gap-2 shadow-sm">
-            <Plus size={16} /> New Session
-          </button>
+          {!readOnly && (
+            <button onClick={openCreate} className="btn-primary flex items-center gap-2 shadow-sm">
+              <Plus size={16} /> New Session
+            </button>
+          )}
         </div>
       </div>
 
@@ -524,8 +542,8 @@ export default function TrainingCalendar() {
             <p className="text-gray-500 text-sm mb-1">
               {statusFilter === 'all' ? `No sessions planned for ${getMonthLabel(month)}` : `No ${STATUSES.find((x) => x.value === statusFilter)?.label} sessions in ${getMonthLabel(month)}`}
             </p>
-            <p className="text-gray-400 text-xs mb-4">Create a session to start tracking</p>
-            <button onClick={openCreate} className="btn-primary text-sm">Create Session</button>
+            <p className="text-gray-400 text-xs mb-4">{readOnly ? 'No sessions found' : 'Create a session to start tracking'}</p>
+            {!readOnly && <button onClick={openCreate} className="btn-primary text-sm">Create Session</button>}
           </CardBody>
         </Card>
       ) : (

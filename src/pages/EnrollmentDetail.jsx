@@ -23,7 +23,7 @@ export default function EnrollmentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const [enrollment, setEnrollment] = useState(null);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -161,7 +161,7 @@ export default function EnrollmentDetail() {
     { key: 'bank_account_name', label: 'Account', render: (r) => (
       <span className="inline-flex items-center gap-1.5">
         <span>{r.bank_account_name || '-'}</span>
-        {isOps && (
+        {!readOnly && isOps && (
           <button onClick={() => openEditBank(r)}
             className="p-1 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"
             title="Edit bank account">

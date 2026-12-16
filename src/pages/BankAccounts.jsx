@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Plus, Building2, Trash2, Pencil } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, CardBody } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 
@@ -9,6 +10,7 @@ const EMPTY_FORM = { account_name: '', account_number: '', bank_name: '', ifsc: 
 
 export default function BankAccounts() {
   const toast = useToast();
+  const { readOnly } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -90,9 +92,11 @@ export default function BankAccounts() {
           <h1 className="text-2xl font-bold text-gray-900">Bank Accounts</h1>
           <p className="text-sm text-gray-400 mt-0.5">{accounts.length} account{accounts.length !== 1 ? 's' : ''}</p>
         </div>
-        <button onClick={openAdd} className="btn-primary flex items-center gap-2 shadow-sm">
-          <Plus size={16} /> Add Account
-        </button>
+        {!readOnly && (
+          <button onClick={openAdd} className="btn-primary flex items-center gap-2 shadow-sm">
+            <Plus size={16} /> Add Account
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -117,18 +121,20 @@ export default function BankAccounts() {
                       {acc.branch && <span>{acc.branch}</span>}
                     </div>
                   </div>
-                  <div className="flex gap-1">
-                    <button onClick={() => openEdit(acc)}
+                  {!readOnly && (
+                    <div className="flex gap-1">
+                      <button onClick={() => openEdit(acc)}
                       className="p-1.5 text-gray-300 hover:text-blue-600 hover:bg-blue-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
                       title="Edit account">
                       <Pencil size={15} />
                     </button>
-                    <button onClick={() => handleDelete(acc.id)}
-                      className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
-                      title="Remove account">
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
+                      <button onClick={() => handleDelete(acc.id)}
+                        className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
+                        title="Remove account">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </CardBody>
             </Card>
@@ -143,7 +149,7 @@ export default function BankAccounts() {
                     </div>
                     <h3 className="text-sm font-medium text-gray-500 mb-1">No bank accounts</h3>
                     <p className="text-xs text-gray-400 mb-4">Add your first bank account to track payments</p>
-                    <button onClick={openAdd} className="btn-primary text-sm">Add Account</button>
+                    {!readOnly && <button onClick={openAdd} className="btn-primary text-sm">Add Account</button>}
                   </div>
                 </CardBody>
               </Card>

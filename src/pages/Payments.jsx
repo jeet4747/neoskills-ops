@@ -13,7 +13,7 @@ import { getReceiptUrls } from '../utils/receipts';
 import { istMonth } from '../utils/ist';
 
 export default function Payments() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
   const [payments, setPayments] = useState([]);
   const [enrollments, setEnrollments] = useState([]);
@@ -70,6 +70,7 @@ export default function Payments() {
   const columns = [
     { key: 'student_name', label: 'Student' },
     { key: 'course_name', label: 'Course' },
+    { key: 'total_amount', label: 'Total Amount', render: (r) => `₹${Number(r.total_amount).toLocaleString()}` },
     { key: 'amount_paid', label: 'Paid', render: (r) => `₹${Number(r.amount_paid).toLocaleString()}` },
     { key: 'pending_amount', label: 'Pending', render: (r) => (
       <span className={Number(r.pending_amount) > 0 ? 'text-amber-600 font-medium' : 'text-gray-400'}>
@@ -185,9 +186,11 @@ export default function Payments() {
           <h1 className="text-2xl font-bold text-gray-900">Payments</h1>
           <p className="text-sm text-gray-400 mt-0.5">{payments.length} total payments</p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2 shadow-sm">
-          <Plus size={16} /> Record Payment
-        </button>
+        {!readOnly && (
+          <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2 shadow-sm">
+            <Plus size={16} /> Record Payment
+          </button>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
@@ -223,8 +226,8 @@ export default function Payments() {
                 <Upload size={28} className="text-gray-300" />
               </div>
               <h3 className="text-sm font-medium text-gray-500 mb-1">{search || filterStatus ? 'No matching payments' : 'No payments recorded yet'}</h3>
-              <p className="text-xs text-gray-400 mb-4">Record a payment for an active enrollment</p>
-              <button onClick={() => setShowAdd(true)} className="btn-primary text-sm">Record Payment</button>
+              <p className="text-xs text-gray-400 mb-4">{readOnly ? 'No payments found' : 'Record a payment for an active enrollment'}</p>
+              {!readOnly && <button onClick={() => setShowAdd(true)} className="btn-primary text-sm">Record Payment</button>}
             </div>
           )}
         </CardBody>

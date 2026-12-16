@@ -77,12 +77,20 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/dashboard/team${q ? `?${q}` : ''}`);
     },
-    trends: () => request('/dashboard/trends'),
-    sourceAnalytics: () => request('/dashboard/source-analytics'),
+    trends: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/dashboard/trends${q ? `?${q}` : ''}`);
+    },
+    sourceAnalytics: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/dashboard/source-analytics${q ? `?${q}` : ''}`);
+    },
     pendingCollections: (params = {}) => {
       const q = new URLSearchParams(params).toString();
       return request(`/dashboard/pending-collections${q ? `?${q}` : ''}`);
     },
+    performerToday: () => request('/dashboard/performer-today'),
+    reviewNeeded: () => request('/dashboard/review-needed'),
     hrOverview: () => request('/dashboard/hr-overview'),
   },
   targets: {
@@ -182,6 +190,10 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/salesperson${q ? `?${q}` : ''}`);
     },
+    salespersonMatrix: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/reports/salesperson-matrix${q ? `?${q}` : ''}`);
+    },
     bankWise: (params = {}) => {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/bank-wise${q ? `?${q}` : ''}`);
@@ -194,6 +206,35 @@ export const api = {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/category${q ? `?${q}` : ''}`);
     },
+    pendingAnnual: () => request('/reports/pending-annual'),
+    sme: () => request('/reports/sme'),
+    companyAudit: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/reports/company-audit${q ? `?${q}` : ''}`);
+    },
+    companyAuditExport: async (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      const token = getToken();
+      const res = await fetch(`${BASE}/reports/company-audit/export${q ? `?${q}` : ''}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.status === 401) {
+        localStorage.removeItem('token');
+        window.location.href = '/login';
+        throw new Error('Unauthorized');
+      }
+      if (!res.ok) {
+        let data = {};
+        try { data = await res.json(); } catch { /* not json */ }
+        throw new Error(data.error || 'Export failed');
+      }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `CA-audit-company-wise-${params.from || 'all'}-to-${params.to || 'all'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
   },
   users: {
     list: () => request('/users'),
@@ -205,6 +246,7 @@ export const api = {
     },
     create: (data) => request('/users', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    remove: (id) => request(`/users/${id}`, { method: 'DELETE' }),
     resetPassword: (id, password) => request(`/users/${id}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
     teamAnalytics: (params = {}) => {
       const q = new URLSearchParams(params).toString();
@@ -258,9 +300,11 @@ export const api = {
       return request(`/gst-invoices${q ? `?${q}` : ''}`);
     },
     get: (id) => request(`/gst-invoices/${id}`),
+    pendingEnrollments: () => request('/gst-invoices/pending-enrollments'),
     create: (data) => request('/gst-invoices', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/gst-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/gst-invoices/${id}`, { method: 'DELETE' }),
+    convert: (id) => request(`/gst-invoices/${id}/convert`, { method: 'POST' }),
     downloadPdf: async (id, filename) => {
       const token = localStorage.getItem('token');
       const res = await fetch(`${BASE}/gst-invoices/${id}/pdf`, { headers: { Authorization: `Bearer ${token}` } });
@@ -294,6 +338,7 @@ export const api = {
     punchIn: () => request('/attendance/punch-in', { method: 'POST' }),
     punchOut: (data) => request('/attendance/punch-out', { method: 'POST', body: JSON.stringify(data || {}) }),
     action: (data) => request('/attendance/action', { method: 'POST', body: JSON.stringify(data || {}) }),
+    dailyReport: (data) => request('/attendance/daily-report', { method: 'POST', body: JSON.stringify(data || {}) }),
     update: (data) => request('/attendance/update', { method: 'PUT', body: JSON.stringify(data || {}) }),
     today: () => request('/attendance/today'),
     daily: (date) => request(`/attendance/daily${date ? `?date=${date}` : ''}`),
@@ -321,6 +366,10 @@ export const api = {
       URL.revokeObjectURL(a.href);
     },
     dailyReport: (from, to) => request(`/attendance/daily-report${from && to ? `?from=${from}&to=${to}` : ''}`),
+  },
+  workMode: {
+    today: () => request('/work-mode/today'),
+    set: (mode) => request('/work-mode', { method: 'POST', body: JSON.stringify({ mode }) }),
   },
   plannedLeaves: {
     list: (params = {}) => {

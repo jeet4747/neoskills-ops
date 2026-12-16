@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, Calendar, Trash2, Search, Tag, MessageSquare, Activity, Send, X } from 'lucide-react';
+import { Plus, Calendar, Trash2, Search, Tag, MessageSquare, Activity, Send, X, GripVertical } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -10,6 +10,7 @@ const COLUMNS = [
   { key: 'todo', label: 'To Do', color: 'bg-blue-50', dot: 'bg-blue-500' },
   { key: 'in_progress', label: 'In Progress', color: 'bg-amber-50', dot: 'bg-amber-500' },
   { key: 'done', label: 'Done', color: 'bg-emerald-50', dot: 'bg-emerald-500' },
+  { key: 'fixed', label: 'Fixed Task', color: 'bg-violet-50', dot: 'bg-violet-500' },
 ];
 
 const PRIORITY_LABELS = { low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
@@ -31,9 +32,9 @@ const ACTIVITY_ICONS = {
 };
 
 export default function Tasks() {
-  const { user } = useAuth();
+  const { user, readOnly } = useAuth();
   const toast = useToast();
-  const canManage = user?.role === 'admin' || user?.role === 'manager';
+  const canManage = !readOnly && (user?.role === 'admin' || user?.role === 'manager');
 
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,9 +42,13 @@ export default function Tasks() {
   const [allLabels, setAllLabels] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '' });
+  const [form, setForm] = useState({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status: 'todo' });
   const [saving, setSaving] = useState(false);
   const [draggedTask, setDraggedTask] = useState(null);
+  const [dragOverColumn, setDragOverColumn] = useState(null);
+  const pointerDrag = useRef({ task: null, pointerId: null, active: false });
+  const longPress = useRef({ timer: null, pointerId: null, x: 0, y: 0 });
+  const suppressClick = useRef(false);
 
   const [search, setSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState('');
@@ -94,8 +99,12 @@ export default function Tasks() {
     return filteredTasks.filter((t) => t.status === status);
   }
 
-  function openCreate() {
-    setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '' });
+  function openCreate(status = 'todo') {
+    if (readOnly) return;
+    // Guard against a click event being passed in by mistake (onClick={openCreate}).
+    // React events are not serializable, so they must never reach the form state.
+    if (typeof status !== 'string' || !COLUMNS.some((c) => c.key === status)) status = 'todo';
+    setForm({ title: '', description: '', assignee_id: '', priority: 'medium', due_date: '', status });
     setShowCreate(true);
   }
 
@@ -122,6 +131,7 @@ export default function Tasks() {
         assignee_id: form.assignee_id ? parseInt(form.assignee_id) : null,
         priority: form.priority,
         due_date: form.due_date || null,
+        status: form.status || 'todo',
       });
       toast.success('Task created');
       setShowCreate(false);
@@ -183,7 +193,15 @@ export default function Tasks() {
     } catch (e) { toast.error(e.message); }
   }
 
+  async function moveTask(taskId, newStatus) {
+    try {
+      await api.tasks.updateStatus(taskId, newStatus);
+      setTasks((prev) => prev.map((t) => t.id === taskId ? { ...t, status: newStatus } : t));
+    } catch (err) { toast.error(err.message); }
+  }
+
   function handleDragStart(e, task) {
+    if (readOnly) { e.preventDefault(); return; }
     setDraggedTask(task);
     e.dataTransfer.effectAllowed = 'move';
   }
@@ -191,16 +209,95 @@ export default function Tasks() {
   function handleDragOver(e) {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    const column = e.currentTarget.closest('[data-kanban-column]')?.getAttribute('data-kanban-column');
+    if (column && column !== dragOverColumn) setDragOverColumn(column);
   }
 
   async function handleDrop(e, newStatus) {
     e.preventDefault();
-    if (!draggedTask || draggedTask.status === newStatus) { setDraggedTask(null); return; }
-    try {
-      await api.tasks.updateStatus(draggedTask.id, newStatus);
-      setTasks((prev) => prev.map((t) => t.id === draggedTask.id ? { ...t, status: newStatus } : t));
-    } catch (err) { toast.error(err.message); }
+    const task = draggedTask;
     setDraggedTask(null);
+    setDragOverColumn(null);
+    if (!task || task.status === newStatus) return;
+    await moveTask(task.id, newStatus);
+  }
+
+  // Touch devices do not support HTML5 drag and drop, so a card can be dragged
+  // with the grip handle or by long-pressing the card itself.
+  function clearLongPress() {
+    if (longPress.current.timer) clearTimeout(longPress.current.timer);
+    longPress.current = { timer: null, pointerId: null, x: 0, y: 0 };
+    window.removeEventListener('pointermove', onLongPressMove);
+    window.removeEventListener('pointerup', clearLongPress);
+    window.removeEventListener('pointercancel', clearLongPress);
+  }
+
+  function onLongPressMove(e) {
+    const s = longPress.current;
+    if (!s.timer || e.pointerId !== s.pointerId) return;
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) clearLongPress();
+  }
+
+  function beginLongPressDrag(e, task) {
+    if (readOnly || e.pointerType === 'mouse' || e.button !== 0) return;
+    if (e.target.closest('button, a, select, input, textarea')) return;
+    clearLongPress();
+    longPress.current = { timer: null, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    longPress.current.timer = setTimeout(() => {
+      longPress.current.timer = null;
+      beginPointerDrag(e, task);
+    }, 300);
+    window.addEventListener('pointermove', onLongPressMove);
+    window.addEventListener('pointerup', clearLongPress);
+    window.addEventListener('pointercancel', clearLongPress);
+  }
+
+  function beginPointerDrag(e, task) {
+    if (readOnly || e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+    pointerDrag.current = { task, pointerId: e.pointerId, active: true };
+    setDraggedTask(task);
+    setDragOverColumn(task.status);
+    window.addEventListener('pointermove', onPointerDragMove, { passive: false });
+    window.addEventListener('pointerup', onPointerDragEnd);
+    window.addEventListener('pointercancel', onPointerDragCancel);
+  }
+
+  function onPointerDragMove(e) {
+    const s = pointerDrag.current;
+    if (!s.active || e.pointerId !== s.pointerId) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const column = el?.closest('[data-kanban-column]')?.getAttribute('data-kanban-column');
+    if (column) setDragOverColumn(column);
+  }
+
+  function endPointerDrag() {
+    window.removeEventListener('pointermove', onPointerDragMove);
+    window.removeEventListener('pointerup', onPointerDragEnd);
+    window.removeEventListener('pointercancel', onPointerDragCancel);
+    pointerDrag.current = { task: null, pointerId: null, active: false };
+    setDraggedTask(null);
+    setDragOverColumn(null);
+  }
+
+  async function onPointerDragEnd(e) {
+    const s = pointerDrag.current;
+    if (!s.active || e.pointerId !== s.pointerId) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const column = el?.closest('[data-kanban-column]')?.getAttribute('data-kanban-column');
+    const task = s.task;
+    // Prevent the pointerup from also opening the task detail modal.
+    suppressClick.current = true;
+    setTimeout(() => { suppressClick.current = false; }, 400);
+    endPointerDrag();
+    if (column && task && task.status !== column) await moveTask(task.id, column);
+  }
+
+  function onPointerDragCancel(e) {
+    if (e.pointerId !== pointerDrag.current.pointerId) return;
+    endPointerDrag();
   }
 
   function isOverdue(dueDate) {
@@ -226,9 +323,11 @@ export default function Tasks() {
               My Tasks
             </button>
           </div>
-          <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
-            <Plus size={16} /> New Task
-          </button>
+          {!readOnly && (
+            <button onClick={() => openCreate('todo')} className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-xl hover:bg-primary-700 transition-colors">
+              <Plus size={16} /> New Task
+            </button>
+          )}
         </div>
       </div>
 
@@ -268,32 +367,63 @@ export default function Tasks() {
           {COLUMNS.map((col) => {
             const colTasks = getTasksForColumn(col.key);
             return (
-              <div key={col.key} className="flex-shrink-0 w-72">
+              <div key={col.key} className="flex-shrink-0 w-72" data-kanban-column={col.key}>
                 <div className={`flex items-center gap-2 px-3 py-2 rounded-t-xl ${col.color} border-b-2 ${col.dot.replace('bg-', 'border-')}`}>
                   <div className={`w-2 h-2 rounded-full ${col.dot}`} />
                   <h3 className="text-sm font-semibold text-gray-700">{col.label}</h3>
                   <span className="text-xs font-medium text-gray-500 bg-white/60 px-1.5 py-0.5 rounded-md">{colTasks.length}</span>
+                  {!readOnly && (
+                    <button onClick={() => openCreate(col.key)} className="ml-auto p-1 text-gray-400 hover:text-primary-600 hover:bg-white/60 rounded-md transition-colors" title={`Add to ${col.label}`}>
+                      <Plus size={14} />
+                    </button>
+                  )}
                 </div>
                 <div
-                  className={`min-h-[200px] rounded-b-xl p-2 space-y-2 transition-colors ${draggedTask ? 'border-2 border-dashed border-gray-300 hover:border-primary-400 hover:bg-primary-50/30' : ''}`}
+                  className={`min-h-[200px] rounded-b-xl p-2 space-y-2 transition-colors ${
+                    dragOverColumn === col.key
+                      ? 'border-2 border-dashed border-primary-400 bg-primary-50/40'
+                      : draggedTask
+                        ? 'border-2 border-dashed border-gray-300'
+                        : ''
+                  }`}
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, col.key)}
                 >
                   {colTasks.map((task) => (
                     <div
                       key={task.id}
-                      draggable
+                      draggable={!readOnly}
                       onDragStart={(e) => handleDragStart(e, task)}
-                      onClick={() => openDetail(task)}
-                      className={`bg-white rounded-xl border border-gray-100 p-3 cursor-grab active:cursor-grabbing hover:shadow-md hover:border-gray-200 transition-all group ${draggedTask?.id === task.id ? 'opacity-50 shadow-lg' : ''}`}
+                      onDragEnd={() => { setDraggedTask(null); setDragOverColumn(null); }}
+                      onPointerDown={(e) => beginLongPressDrag(e, task)}
+                      onClick={() => {
+                        if (suppressClick.current) return;
+                        openDetail(task);
+                      }}
+                      className={`bg-white rounded-xl border border-gray-100 p-3 cursor-grab active:cursor-grabbing hover:shadow-md hover:border-gray-200 transition-all group select-none ${draggedTask?.id === task.id ? 'opacity-50 shadow-lg' : ''} ${pointerDrag.current.active && draggedTask?.id === task.id ? 'pointer-events-none' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-2 mb-1">
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onPointerDown={(e) => beginPointerDrag(e, task)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="p-1 -ml-1 -mt-0.5 text-gray-300 hover:text-gray-500 rounded shrink-0 cursor-grab active:cursor-grabbing"
+                            style={{ touchAction: 'none' }}
+                            title="Drag to move"
+                            aria-label="Drag task to another column"
+                          >
+                            <GripVertical size={14} />
+                          </button>
+                        )}
                         <h4 className="text-sm font-medium text-gray-900 flex-1 min-w-0">{task.title}</h4>
-                        <button onClick={(ev) => { ev.stopPropagation(); handleDelete(task); }}
-                          className="p-1 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0"
-                          title="Delete task">
-                          <Trash2 size={13} />
-                        </button>
+                        {!readOnly && (
+                          <button onClick={(ev) => { ev.stopPropagation(); handleDelete(task); }}
+                            className="p-1 text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0"
+                            title="Delete task">
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                       {task.description && (
                         <p className="text-xs text-gray-500 mb-2 line-clamp-2">{task.description}</p>
@@ -382,9 +512,17 @@ export default function Tasks() {
               </select>
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">Due date</label>
-            <input type="date" className="input-field" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Column</label>
+              <select className="input-field" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {COLUMNS.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Due date</label>
+              <input type="date" className="input-field" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            </div>
           </div>
           <div className="flex justify-end gap-3 pt-2 border-t">
             <button type="button" onClick={() => setShowCreate(false)} className="btn-secondary">Cancel</button>
@@ -481,8 +619,8 @@ export default function Tasks() {
                 {allLabels.map((l) => {
                   const active = detailLabels.some((dl) => dl.id === l.id);
                   return (
-                    <button key={l.id} onClick={() => handleToggleLabel(l)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all border ${
+                    <button key={l.id} onClick={() => !readOnly && handleToggleLabel(l)} disabled={readOnly}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-all border ${readOnly ? 'cursor-default' : ''} ${
                         active ? 'text-white border-transparent shadow-sm' : 'text-gray-500 border-gray-200 hover:border-gray-300 bg-white'
                       }`}
                       style={active ? { backgroundColor: l.color } : {}}>
@@ -531,15 +669,17 @@ export default function Tasks() {
                     ))}
                     <div ref={commentsEnd} />
                   </div>
-                  <div className="flex gap-2">
-                    <input className="input-field flex-1 py-2 text-sm" placeholder="Write a comment..."
-                      value={commentText} onChange={(e) => setCommentText(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendComment(); } }} />
-                    <button onClick={handleSendComment} disabled={sendingComment || !commentText.trim()}
-                      className="p-2 rounded-xl bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors shrink-0">
-                      <Send size={16} />
-                    </button>
-                  </div>
+                  {!readOnly && (
+                    <div className="flex gap-2">
+                      <input className="input-field flex-1 py-2 text-sm" placeholder="Write a comment..."
+                        value={commentText} onChange={(e) => setCommentText(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendComment(); } }} />
+                      <button onClick={handleSendComment} disabled={sendingComment || !commentText.trim()}
+                        className="p-2 rounded-xl bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-40 transition-colors shrink-0">
+                        <Send size={16} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

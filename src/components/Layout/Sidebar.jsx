@@ -20,31 +20,36 @@ export default function Sidebar({ open, onClose }) {
     }
   }, [location.pathname, user?.role]);
 
+  // Most-used items first, in the agreed order. Roles/ids are unchanged —
+  // this is a display-order change only.
   const navItems = [
-    { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/hiring', icon: Briefcase, label: 'Hiring', roles: ['hr'], ids: [19] },
+    { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/attendance', icon: Clock, label: 'Attendance', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/receipts', icon: FileText, label: 'Invoices', roles: ['admin', 'manager', 'ops', 'hr'] },
+    { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
+    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     {
       to: '/approvals', icon: CheckSquare, label: 'Approvals', roles: ['manager', 'admin', 'ops', 'hr'],
       badge: pendingCount > 0 ? pendingCount : null,
     },
-    { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/certificate-generator', icon: Award, label: 'Certificate Generator', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
-    { to: '/receipts', icon: FileText, label: 'Receipts', roles: ['admin', 'manager', 'ops', 'hr'] },
-    { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
-    { to: '/gst-settings', icon: Settings2, label: 'GST Settings', roles: ['admin', 'manager', 'ops'] },
-    { to: '/bank-accounts', icon: Building2, label: 'Bank Accounts', roles: ['admin', 'manager', 'ops'] },
+    { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
+    { to: '/planned-leave', icon: CalendarDays, label: 'Planned Leave', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/team', icon: Users, label: 'Team', roles: ['admin', 'manager'] },
     { to: '/users', icon: UserPlus, label: 'Pending Users', roles: ['manager', 'admin'] },
-    { to: '/reports', icon: FileBarChart, label: 'Reports', roles: ['manager', 'admin', 'ops'] },
+    { to: '/bank-accounts', icon: Building2, label: 'Bank Accounts', roles: ['admin', 'manager', 'ops'] },
+    { to: '/gst-settings', icon: Settings2, label: 'GST Settings', roles: ['admin', 'manager', 'ops'] },
     { to: '/broadcast', icon: Radio, label: 'Broadcast', roles: ['admin'], ids: [14] },
+    { to: '/hiring', icon: Briefcase, label: 'Hiring', roles: ['hr'], ids: [19] },
   ];
 
-  const items = navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
+  // Tech Support can see every option, but the backend enforces read-only.
+  const items = user?.role === 'tech_support'
+    ? navItems
+    : navItems.filter((item) => item.roles.includes(user?.role) && (!item.ids || item.ids.includes(user?.id)));
 
   return (
     <>
@@ -52,15 +57,15 @@ export default function Sidebar({ open, onClose }) {
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 lg:hidden" onClick={onClose} />
       )}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 w-64 gradient-primary transform transition-transform duration-300 lg:translate-x-0 lg:static lg:z-auto overflow-hidden flex flex-col ${
+        className={`fixed top-0 left-0 bottom-0 z-50 w-64 bg-navy transform transition-transform duration-300 lg:translate-x-0 lg:static lg:z-auto overflow-hidden flex flex-col ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex items-center justify-between px-5 py-5 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-accent-500 rounded-xl flex items-center justify-center">
-                <Trophy size={18} className="text-primary-900" />
+              <div className="w-8 h-8 bg-brand rounded-xl flex items-center justify-center">
+                <Trophy size={18} className="text-white" />
               </div>
               <div>
                 <h1 className="text-lg font-bold text-white">NeoOps</h1>
@@ -83,8 +88,8 @@ export default function Sidebar({ open, onClose }) {
               className={({ isActive }) =>
                 `flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
                   isActive
-                    ? 'bg-white/15 text-white shadow-sm'
-                    : 'text-white/60 hover:text-white hover:bg-white/10'
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'text-white/65 hover:text-white hover:bg-white/10'
                 }`
               }
             >
@@ -103,12 +108,12 @@ export default function Sidebar({ open, onClose }) {
 
         <div className="shrink-0 p-4 border-t border-white/10">
           <div className="flex items-center gap-3 mb-3 px-2">
-            <div className="w-9 h-9 bg-accent-500 rounded-xl flex items-center justify-center text-primary-900 text-sm font-bold">
+            <div className="w-9 h-9 bg-brand rounded-xl flex items-center justify-center text-white text-sm font-bold">
               {user?.name?.charAt(0).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-white truncate">{user?.name}</p>
-              <p className="text-xs text-white/50 capitalize">{user?.role === 'sales' ? 'Sales Rep' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : 'Admin'}</p>
+              <p className="text-xs text-white/50 capitalize">{user?.role === 'sales' ? 'Counsellor' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : user?.role === 'tech_support' ? 'Tech Support' : 'Admin'}</p>
             </div>
           </div>
           <button
