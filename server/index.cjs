@@ -3003,7 +3003,7 @@ app.get('/api/gst-invoices/:id/pdf', auth(['admin', 'manager', 'ops']), async (r
       ...inv,
       items: inv.items,
       currency: inv.currency || 'INR',
-      doc_color: inv.doc_color || '#1f4e79',
+      doc_color: inv.theme_color || '#1f4e79',
       entity_name: settings.entity_name,
       supplier_address: inv.supplier_address || settings.address,
       phone: settings.phone,

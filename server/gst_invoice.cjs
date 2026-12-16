@@ -21,12 +21,6 @@ function hexToRgb(hex, fallback = [31, 78, 121]) {
   if (!m) return fallback;
   return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 }
-function tint(hex, amount = 0.1) {
-  const [r, g, b] = hexToRgb(hex);
-  const mix = (c) => Math.round(c * amount + 255 * (1 - amount));
-  return [mix(r), mix(g), mix(b)];
-}
-function rgb(arr) { return `rgb(${arr[0]},${arr[1]},${arr[2]})`; }
 
 function fmtDate(d) {
   if (!d) return '';
@@ -69,8 +63,9 @@ function generateGstInvoice(data) {
   const m = doc.page.margins.left;
   const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const pageBottom = () => doc.page.height - doc.page.margins.bottom;
-  const accent = data.doc_color || DEFAULT_COLOR;
-  const accentTint = rgb(tint(accent, 0.12));
+  const accent = data.doc_color || '#1f4e79';
+  const headerBg = '#f5f7fa';
+  const headerFg = GRAY;
   const accentRgb = accent;
   const symbol = CURRENCY[String(data.currency || 'INR').toUpperCase()] || 'Rs. ';
   const meta = docMeta(data.doc_type);
@@ -120,13 +115,16 @@ function generateGstInvoice(data) {
 
   if (isInvoice && status) {
     const badge = status.toUpperCase();
-    const badgeW = doc.widthOfString(badge) + 18;
+    const badgeW = doc.widthOfString(badge) + 20;
     const badgeH = 18;
     const bx = m + W - badgeW;
     const by = y + 4;
     const paid = status === 'paid';
-    doc.roundedRect(bx, by, badgeW, badgeH, 9).fill(paid ? '#dcfce7' : '#fee2e2');
-    doc.font('DVB').fontSize(8).fillColor(paid ? '#166534' : '#b91c1c').text(badge, bx, by + 5, { width: badgeW, align: 'center' });
+    const cancelled = status === 'cancelled';
+    const badgeBg = paid ? '#dcfce7' : cancelled ? '#fee2e2' : '#fef3c7';
+    const badgeFg = paid ? '#166534' : cancelled ? '#991b1b' : '#92400e';
+    doc.roundedRect(bx, by, badgeW, badgeH, 9).fill(badgeBg);
+    doc.font('DVB').fontSize(8).fillColor(badgeFg).text(badge, bx, by + 5, { width: badgeW, align: 'center' });
   }
 
   y = subBottom + 14;
@@ -159,8 +157,8 @@ function generateGstInvoice(data) {
 
   // left box
   doc.roundedRect(leftX, y, boxW, boxH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
-  doc.rect(leftX, y, boxW, 20).fill(accentTint);
-  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('BILLED TO', leftX + boxPad, y + 6);
+  doc.rect(leftX, y, boxW, 20).fill(headerBg);
+  doc.font('DVB').fontSize(7.5).fillColor(headerFg).text('BILLED TO', leftX + boxPad, y + 6);
   let ly = y + 28;
   partyLines.forEach((line, idx) => {
     const isName = idx === 0;
@@ -172,8 +170,8 @@ function generateGstInvoice(data) {
 
   // right box
   doc.roundedRect(rightX, y, boxW, boxH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
-  doc.rect(rightX, y, boxW, 20).fill(accentTint);
-  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('DOCUMENT DETAILS', rightX + boxPad, y + 6);
+  doc.rect(rightX, y, boxW, 20).fill(headerBg);
+  doc.font('DVB').fontSize(7.5).fillColor(headerFg).text('DOCUMENT DETAILS', rightX + boxPad, y + 6);
   let ry = y + 28;
   docRows.forEach(([label, value]) => {
     doc.font('DV').fontSize(8).fillColor(MUTED).text(label, rightX + boxPad, ry, { width: 85 });
@@ -273,8 +271,8 @@ function generateGstInvoice(data) {
   const bankX = m;
   const sigX = m + bankW + gap;
   doc.roundedRect(bankX, y, bankW, footH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
-  doc.rect(bankX, y, bankW, 20).fill(accentTint);
-  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('BANK DETAILS', bankX + boxPad, y + 6);
+  doc.rect(bankX, y, bankW, 20).fill(headerBg);
+  doc.font('DVB').fontSize(7.5).fillColor(headerFg).text('BANK DETAILS', bankX + boxPad, y + 6);
   const bankLines = [
     `Account Name: ${data.bank_account_name || '-'}`,
     `Account No.: ${data.bank_account_number || '-'}`,
@@ -326,7 +324,7 @@ function generateGstInvoice(data) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    const fy = doc.page.height - 34;
+    const fy = doc.page.height - doc.page.margins.bottom - 18;
     doc.save();
     doc.moveTo(m, fy).lineTo(m + W, fy).strokeColor(BORDER).lineWidth(0.6).stroke();
     doc.font('DV').fontSize(7.2).fillColor(MUTED).text(`${data.entity_name || 'NeoSkills'} · ${data.website || 'www.neoskills.co.in'}`, m, fy + 4, { width: W / 2, lineBreak: false });
