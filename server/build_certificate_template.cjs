@@ -5,10 +5,8 @@ const { Resvg } = require('@resvg/resvg-js');
 async function build() {
   const { buildCertificateSvg } = await import('../src/utils/certificateSvg.js');
   const publicDir = path.join(__dirname, '..', 'public');
-  const signature = fs.readFileSync(path.join(publicDir, 'certificate-signature.png')).toString('base64');
   const logo = fs.readFileSync(path.join(publicDir, 'logo', 'nsl-logo-cropped.png')).toString('base64');
   const svg = buildCertificateSvg({})
-    .replace('href="/certificate-signature.png"', `href="data:image/png;base64,${signature}"`)
     .replace('href="/logo/nsl-logo-cropped.png"', `href="data:image/png;base64,${logo}"`);
   const png = new Resvg(svg, {
     fitTo: { mode: 'width', value: 2048 },

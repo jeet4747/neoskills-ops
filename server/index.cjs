@@ -172,7 +172,7 @@ function techSupportWriteAllowed(req) {
   if (req.method === 'POST' && p === '/api/work-mode') return true;
   if (req.method === 'POST' && p === '/api/notifications/read') return true;
   if ((req.method === 'POST' || req.method === 'DELETE') && p === '/api/push/subscribe') return true;
-  if (req.method === 'POST' && ['/api/certificates/pdf', '/api/certificates/send'].includes(p)) return true;
+  if (req.method === 'POST' && p === '/api/certificates/pdf') return true;
   if (req.method === 'POST' && ['/api/attendance/punch-in', '/api/attendance/punch-out', '/api/attendance/action', '/api/attendance/daily-report'].includes(p)) return true;
   return false;
 }
@@ -200,10 +200,9 @@ const certificateDate = (value) => {
   const date = new Date(`${String(value || '').slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 };
-const validateCertificate = (data, emailRequired = false) => {
+const validateCertificate = (data) => {
   if (!['candidate', 'course', 'start', 'end', 'hours'].every((key) => String(data?.[key] || '').trim()))
     return 'Complete all certificate details.';
-  if (emailRequired && !/^\S+@\S+\.\S+$/.test(String(data.email || '').trim())) return 'Enter a valid candidate email address.';
   return '';
 };
 function makeCertificatePdf(data) {
@@ -223,34 +222,6 @@ app.post('/api/certificates/pdf', auth(['admin', 'manager', 'tech_support']), as
   } catch (e) {
     console.error('Certificate PDF error:', e.message);
     res.status(500).json({ error: 'Could not generate the certificate PDF.' });
-  }
-});
-
-app.post('/api/certificates/send', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
-  try {
-    const error = validateCertificate(req.body, true);
-    if (error) return res.status(400).json({ error });
-    if (!process.env.RESEND_API_KEY || !process.env.CERTIFICATE_FROM_EMAIL)
-      return res.status(503).json({ error: 'Email sending is not configured. Set RESEND_API_KEY and CERTIFICATE_FROM_EMAIL on the server.' });
-    const { candidate, course, email } = req.body;
-    const pdf = await makeCertificatePdf(req.body);
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: process.env.CERTIFICATE_FROM_EMAIL,
-        to: [String(email).trim()],
-        subject: `Your Neoskills certificate for ${course}`,
-        text: `Hello ${candidate},\n\nCongratulations on completing ${course}. Your certificate is attached.\n\nNeoskills Learning Solutions`,
-        attachments: [{ filename: `Neoskills-Certificate-${String(candidate).replace(/[^a-z0-9]+/gi, '-')}.pdf`, content: pdf.toString('base64') }],
-      }),
-    });
-    const result = await response.json();
-    if (!response.ok) return res.status(502).json({ error: result.message || 'The email provider could not send the certificate.' });
-    res.json({ ok: true });
-  } catch (e) {
-    console.error('Certificate email error:', e.message);
-    res.status(500).json({ error: 'Could not send the certificate email.' });
   }
 });
 

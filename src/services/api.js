@@ -45,7 +45,6 @@ export const auth = {
 
 export const api = {
   certificates: {
-    send: (data) => request('/certificates/send', { method: 'POST', body: JSON.stringify(data) }),
     downloadPdf: async (data, filename) => {
       const token = getToken();
       const res = await fetch(`${BASE}/certificates/pdf`, {
