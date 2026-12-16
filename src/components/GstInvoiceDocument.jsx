@@ -159,8 +159,9 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
           <div className="gst-sig">
             <b>For {entity}</b>
             {form.poc && <div className="gst-poc">POC: {form.poc}</div>}
+            <img className="gst-stamp" src="/certificate-signature.png" alt="Company stamp" />
             <div className="line">Authorised Signatory</div>
-            <div className="gst-muted gst-sig-note">This is a system-generated document and does not require a physical signature.</div>
+            <div className="gst-muted gst-sig-note">System-generated document; no physical signature required.</div>
           </div>
         </div>
 

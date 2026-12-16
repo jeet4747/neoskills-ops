@@ -4,6 +4,7 @@ const PDFDocument = require('pdfkit');
 const { formatINR, toWords } = require('./invoice.cjs');
 
 const LOGO_PATH = path.join(__dirname, '../public/logo/nsl-logo-cropped.png');
+const STAMP_PATH = path.join(__dirname, '../public/certificate-signature.png');
 const FONT_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans.ttf');
 const FONT_BOLD_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans-Bold.ttf');
 
@@ -227,7 +228,7 @@ function generateGstInvoice(data) {
   y += 12;
 
   // summary: words (left) + totals (right)
-  y = ensureSpace(doc, y, 120, 140);
+  y = ensureSpace(doc, y, 110, 50);
   const totalsW = 260;
   const wordsW = W - totalsW - 16;
   const wordsX = m;
@@ -265,12 +266,12 @@ function generateGstInvoice(data) {
   y = Math.max(doc.y, ty) + 14;
 
   // bank details + signature
-  y = ensureSpace(doc, y, 110, 120);
+  const footH = 96;
+  y = ensureSpace(doc, y, footH + 14, 40);
   const bankW = (W - gap) * 0.58;
   const sigW = W - gap - bankW;
   const bankX = m;
   const sigX = m + bankW + gap;
-  const footH = 86;
   doc.roundedRect(bankX, y, bankW, footH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
   doc.rect(bankX, y, bankW, 20).fill(accentTint);
   doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('BANK DETAILS', bankX + boxPad, y + 6);
@@ -284,14 +285,22 @@ function generateGstInvoice(data) {
   doc.font('DV').fontSize(8.2).fillColor(DARK);
   bankLines.forEach((line) => { doc.text(line, bankX + boxPad, by, { width: bankW - boxPad * 2 }); by += 13; });
 
-  // signature
-  doc.font('DVB').fontSize(8.5).fillColor(DARK).text(`For ${data.entity_name || 'NeoSkills'}`, sigX, y + 6, { width: sigW, align: 'right' });
-  if (data.poc) doc.font('DV').fontSize(7.8).fillColor(MUTED).text(`POC: ${data.poc}`, sigX, y + 20, { width: sigW, align: 'right' });
-  doc.moveTo(sigX + 20, y + 58).lineTo(sigX + sigW, y + 58).strokeColor(BORDER).lineWidth(0.8).stroke();
-  doc.font('DV').fontSize(8).fillColor(GRAY).text('Authorised Signatory', sigX, y + 62, { width: sigW, align: 'right' });
-  doc.font('DV').fontSize(6.8).fillColor(MUTED).text('This is a system-generated document and does not require a physical signature.', sigX, y + 73, { width: sigW, align: 'right', lineGap: 1 });
+  // signature + stamp
+  doc.font('DVB').fontSize(8.5).fillColor(DARK).text(`For ${data.entity_name || 'NeoSkills'}`, sigX, y + 4, { width: sigW, align: 'right' });
+  if (data.poc) doc.font('DV').fontSize(7.5).fillColor(MUTED).text(`POC: ${data.poc}`, sigX, y + 16, { width: sigW, align: 'right' });
+  const stampW = 92;
+  const stampH = 42;
+  const stampX = sigX + sigW - stampW;
+  const stampY = y + 28;
+  if (fs.existsSync(STAMP_PATH)) {
+    try { doc.image(STAMP_PATH, stampX, stampY, { fit: [stampW, stampH], align: 'right' }); } catch (_) {}
+  }
+  const sigLineY = y + 74;
+  doc.moveTo(sigX + 28, sigLineY).lineTo(sigX + sigW, sigLineY).strokeColor('#9ca3af').lineWidth(0.8).stroke();
+  doc.font('DVB').fontSize(8).fillColor(DARK).text('Authorised Signatory', sigX, sigLineY + 3, { width: sigW, align: 'right' });
+  doc.font('DV').fontSize(6.6).fillColor(MUTED).text('System-generated document; no physical signature required.', sigX, sigLineY + 13, { width: sigW, align: 'right' });
 
-  y += footH + 10;
+  y += footH + 8;
 
   if (!isInvoice) {
     y = ensureSpace(doc, y, 20, 100);
@@ -302,24 +311,27 @@ function generateGstInvoice(data) {
   // terms
   const terms = Array.isArray(data.terms) ? data.terms : [];
   if (terms.length) {
-    y = ensureSpace(doc, y, 40, 80);
-    doc.font('DVB').fontSize(8.5).fillColor(DARK).text('Terms & Conditions', m, y);
-    y += 14;
+    const termsH = 16 + terms.length * 11;
+    y = ensureSpace(doc, y, Math.min(termsH, 60), 30);
+    doc.font('DVB').fontSize(8.2).fillColor(DARK).text('Terms & Conditions', m, y);
+    y += 13;
     terms.forEach((t, i) => {
-      y = ensureSpace(doc, y, 14, 60);
-      doc.font('DV').fontSize(7.5).fillColor(GRAY).text(`${i + 1}. ${t}`, m, y, { width: W, lineGap: 1.5 });
-      y = doc.y + 2;
+      y = ensureSpace(doc, y, 12, 30);
+      doc.font('DV').fontSize(7.1).fillColor(GRAY).text(`${i + 1}. ${t}`, m, y, { width: W, lineGap: 1.2 });
+      y = doc.y + 1;
     });
   }
 
-  // footer on every page
+  // footer on every page (draw inside bottom margin)
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    const fy = doc.page.height - doc.page.margins.bottom + 10;
+    const fy = doc.page.height - 34;
+    doc.save();
     doc.moveTo(m, fy).lineTo(m + W, fy).strokeColor(BORDER).lineWidth(0.6).stroke();
-    doc.font('DV').fontSize(7.5).fillColor(MUTED).text(`${data.entity_name || 'NeoSkills'} · ${data.website || 'www.neoskills.co.in'}`, m, fy + 5, { width: W / 2, lineBreak: false });
-    doc.text(`Page ${i - range.start + 1} of ${range.count}`, m + W / 2, fy + 5, { width: W / 2, align: 'right', lineBreak: false });
+    doc.font('DV').fontSize(7.2).fillColor(MUTED).text(`${data.entity_name || 'NeoSkills'} · ${data.website || 'www.neoskills.co.in'}`, m, fy + 4, { width: W / 2, lineBreak: false });
+    doc.text(`Page ${i - range.start + 1} of ${range.count}`, m + W / 2, fy + 4, { width: W / 2, align: 'right', lineBreak: false });
+    doc.restore();
   }
 
   doc.end();
