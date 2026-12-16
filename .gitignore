@@ -12,6 +12,7 @@ dist
 .env
 server/.env
 uploads
+.local-db
 *.log
 dist-ssr
 dev-dist

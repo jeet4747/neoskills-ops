@@ -44,6 +44,30 @@ export const auth = {
 };
 
 export const api = {
+  certificates: {
+    send: (data) => request('/certificates/send', { method: 'POST', body: JSON.stringify(data) }),
+    downloadPdf: async (data, filename) => {
+      const token = getToken();
+      const res = await fetch(`${BASE}/certificates/pdf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        let message = 'Certificate PDF download failed';
+        try { message = (await res.json()).error || message; } catch { /* response was not JSON */ }
+        throw new Error(message);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename || 'Neoskills-Certificate.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    },
+  },
   dashboard: {
     summary: (params) => {
       const q = new URLSearchParams(params).toString();

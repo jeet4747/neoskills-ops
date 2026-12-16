@@ -22,6 +22,7 @@ import PlannedLeave from './pages/PlannedLeave';
 import Hiring from './pages/Hiring';
 import GSTInvoices from './pages/GSTInvoices';
 import GSTSettings from './pages/GSTSettings';
+import CertificateGenerator from './pages/CertificateGenerator';
 import AppLayout from './components/Layout/AppLayout';
 
 function ProtectedRoute({ children, roles, ids }) {
@@ -98,6 +99,7 @@ export default function App() {
           }
         />
         <Route path="training-calendar" element={<TrainingCalendar />} />
+        <Route path="certificate-generator" element={<CertificateGenerator />} />
         <Route
           path="receipts"
           element={

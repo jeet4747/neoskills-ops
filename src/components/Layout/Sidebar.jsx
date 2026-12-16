@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, GraduationCap, Banknote, CheckSquare,
+  LayoutDashboard, GraduationCap, Banknote, CheckSquare, Award,
   FileBarChart, Building2, LogOut, X, UserPlus, Trophy, Users, FileText, Layers, Kanban, Radio, Clock, Briefcase, ReceiptText, Settings2, KeyRound, CalendarDays,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -33,6 +33,7 @@ export default function Sidebar({ open, onClose }) {
     },
     { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
+    { to: '/certificate-generator', icon: Award, label: 'Certificate Generator', roles: ['sales', 'manager', 'admin', 'ops', 'hr'] },
     { to: '/receipts', icon: FileText, label: 'Receipts', roles: ['admin', 'manager', 'ops', 'hr'] },
     { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
     { to: '/gst-settings', icon: Settings2, label: 'GST Settings', roles: ['admin', 'manager', 'ops'] },
