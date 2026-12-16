@@ -7,42 +7,76 @@ const LOGO_PATH = path.join(__dirname, '../public/logo/nsl-logo-cropped.png');
 const FONT_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans.ttf');
 const FONT_BOLD_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans-Bold.ttf');
 
-const CURRENCY = '₹';
+const CURRENCY = { INR: 'Rs. ', USD: '$ ', EUR: 'EUR ', GBP: 'GBP ' };
+const DEFAULT_COLOR = '#1f4e79';
 const DARK = '#111827';
 const GRAY = '#4b5563';
-const BG = '#f3f4f6';
+const MUTED = '#6b7280';
 const BORDER = '#d1d5db';
+const LIGHT = '#f8fafc';
+
+function hexToRgb(hex, fallback = [31, 78, 121]) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+  if (!m) return fallback;
+  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+}
+function tint(hex, amount = 0.1) {
+  const [r, g, b] = hexToRgb(hex);
+  const mix = (c) => Math.round(c * amount + 255 * (1 - amount));
+  return [mix(r), mix(g), mix(b)];
+}
+function rgb(arr) { return `rgb(${arr[0]},${arr[1]},${arr[2]})`; }
 
 function fmtDate(d) {
   if (!d) return '';
-  return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return String(d);
+  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
 function docMeta(docType) {
   const v = String(docType || '').toLowerCase();
   if (v === 'quotation' || v.includes('quotation')) {
-    return { key: 'quotation', heading: 'QUOTATION', numberLabel: 'Quotation No.', dateLabel: 'Quotation Date' };
+    return { key: 'quotation', heading: 'QUOTATION', numberLabel: 'Quotation No.', subtitle: 'Quotation for Training Services' };
   }
   if (v === 'proforma' || v.includes('proforma')) {
-    return { key: 'proforma', heading: 'PROFORMA INVOICE', numberLabel: 'Proforma No.', dateLabel: 'Proforma Date' };
+    return { key: 'proforma', heading: 'PROFORMA INVOICE', numberLabel: 'Proforma No.', subtitle: 'Proforma Invoice for Recipient' };
   }
-  return { key: 'invoice', heading: 'TAX INVOICE', numberLabel: 'Invoice No.', dateLabel: 'Invoice Date' };
+  return { key: 'invoice', heading: 'TAX INVOICE', numberLabel: 'Invoice No.', subtitle: 'Original for Recipient' };
+}
+
+function money(symbol, value) {
+  const n = Number(value || 0);
+  return symbol + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function ensureSpace(doc, y, needed, bottom = 60) {
+  const limit = doc.page.height - doc.page.margins.bottom - bottom;
+  if (y + needed <= limit) return y;
+  doc.addPage();
+  return doc.page.margins.top;
 }
 
 function generateGstInvoice(data) {
-  const doc = new PDFDocument({ size: 'A4', margin: 40 });
+  const doc = new PDFDocument({ size: 'A4', margin: 36 });
   doc.registerFont('DV', FONT_PATH);
   doc.registerFont('DVB', FONT_BOLD_PATH);
 
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
 
-  const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const m = doc.page.margins.left;
-
+  const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const pageBottom = () => doc.page.height - doc.page.margins.bottom;
+  const accent = data.doc_color || DEFAULT_COLOR;
+  const accentTint = rgb(tint(accent, 0.12));
+  const accentRgb = accent;
+  const symbol = CURRENCY[String(data.currency || 'INR').toUpperCase()] || 'Rs. ';
   const meta = docMeta(data.doc_type);
-  const items = (data.items || []).map((it, i) => ({
-    no: i + 1,
+  const isInvoice = meta.key === 'invoice';
+  const status = String(data.status || '').toLowerCase();
+
+  const items = (data.items || []).map((it) => ({
     description: it.description || '',
     participants: Number(it.participants) || 1,
     unit_price: Number(it.unit_price) || 0,
@@ -51,151 +85,242 @@ function generateGstInvoice(data) {
 
   let y = m;
 
-  // ---------- Header band ----------
-  doc.rect(0, 0, doc.page.width, 118).fill(BG);
+  // top accent bar
+  doc.rect(m, y, W, 4).fill(accentRgb);
+  y += 14;
+
+  // header: logo + brand + contact
+  const logoW = 82;
+  const logoH = 34;
   if (fs.existsSync(LOGO_PATH)) {
-    doc.image(LOGO_PATH, m, 26, { fit: [110, 40], align: 'left' });
+    try { doc.image(LOGO_PATH, m, y, { fit: [logoW, logoH] }); } catch (_) {}
   }
-  doc.font('DVB').fontSize(16).fillColor(DARK).text(data.entity_name || 'NeoSkills', m + 125, 22);
-  doc.font('DV').fontSize(8).fillColor(GRAY);
-  doc.text(data.supplier_address || '', m + 125, 46, { width: W - 170, lineGap: 2 });
-  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(meta.heading, doc.page.width - m - 180, 22, { width: 180, align: 'right' });
+  const brandX = m + logoW + 10;
+  doc.font('DVB').fontSize(18).fillColor(DARK).text(data.entity_name || 'NeoSkills', brandX, y - 2, { width: W - logoW - 180 });
+  doc.font('DV').fontSize(8.2).fillColor(MUTED).text(data.sac_description || 'Commercial Training & Coaching Services', brandX, y + 20, { width: W - logoW - 180 });
 
-  y = 130;
+  const contactX = m + W - 250;
+  doc.font('DV').fontSize(7.5).fillColor(GRAY);
+  doc.text(data.supplier_address || '', contactX, y - 2, { width: 250, align: 'right', lineGap: 1.5 });
+  const contactLine2 = [data.website, data.phone].filter(Boolean).join('  ·  ');
+  const afterAddrY = doc.y + 2;
+  doc.text(contactLine2, contactX, afterAddrY, { width: 250, align: 'right' });
+  doc.font('DVB').fontSize(7.2).fillColor(DARK).text(`GSTIN ${data.supplier_gstin || '-'}  |  PAN ${data.pan || '-'}`, contactX, doc.y + 2, { width: 250, align: 'right' });
 
-  // ---------- Meta row ----------
-  doc.font('DV').fontSize(9).fillColor(GRAY).text(`${meta.dateLabel}: ${fmtDate(data.invoice_date)}`, m, y);
-  doc.text(`Reference: ${data.reference || ''}`, m, y + 14);
-  if (meta.key === 'quotation') {
-    doc.text(`Valid Until: ${fmtDate(data.valid_until)}`, m, y + 28);
-  }
-  doc.font('DVB').fontSize(9.5).fillColor(DARK).text(`${meta.numberLabel}: ${data.invoice_number || ''}`, doc.page.width - m - 230, y, { width: 230, align: 'right' });
-
-  y += 42;
-  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();
-
-  // ---------- Billed To ----------
+  y = Math.max(y + logoH, doc.y) + 14;
+  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(0.8).stroke();
   y += 12;
-  doc.font('DVB').fontSize(9).fillColor(DARK).text('BILLED TO', m, y);
-  doc.font('DV').fontSize(9).fillColor(GRAY).text(`GST Number: ${data.supplier_gstin || ''}`, m, y + 4, { width: W, align: 'right' });
-  doc.font('DVB').fontSize(10).fillColor(DARK).text(data.student_name || '', m, y + 14);
 
-  const rows = [
-    ['Company:', data.company],
-    ['Location:', data.location],
-    ['City / State:', data.state ? `${data.city || ''}, ${data.state}` : data.city],
-    ['GSTN Number:', data.customer_gstin],
+  // title row
+  doc.font('DVB').fontSize(22).fillColor(accentRgb).text(meta.heading, m, y, { continued: false });
+  const titleBottom = doc.y;
+  doc.font('DV').fontSize(8.5).fillColor(MUTED).text(meta.subtitle, m, titleBottom + 2);
+  const subBottom = doc.y;
+
+  if (isInvoice && status) {
+    const badge = status.toUpperCase();
+    const badgeW = doc.widthOfString(badge) + 18;
+    const badgeH = 18;
+    const bx = m + W - badgeW;
+    const by = y + 4;
+    const paid = status === 'paid';
+    doc.roundedRect(bx, by, badgeW, badgeH, 9).fill(paid ? '#dcfce7' : '#fee2e2');
+    doc.font('DVB').fontSize(8).fillColor(paid ? '#166534' : '#b91c1c').text(badge, bx, by + 5, { width: badgeW, align: 'center' });
+  }
+
+  y = subBottom + 14;
+
+  // two boxes: BILLED TO / DOCUMENT DETAILS
+  const gap = 14;
+  const boxW = (W - gap) / 2;
+  const boxPad = 10;
+  const leftX = m;
+  const rightX = m + boxW + gap;
+
+  // measure heights
+  const partyLines = [
+    data.student_name || 'Customer name',
+    data.company || '',
+    [data.location, data.city].filter(Boolean).join(', '),
+    data.state_name ? `${data.state_name}${data.state_code ? ` (${data.state_code})` : ''}` : '',
+    `GSTIN: ${data.customer_gstin || '-'}`,
+  ].filter((v, i) => i === 0 || i === 4 || String(v).trim());
+  const docRows = [
+    [meta.numberLabel, data.invoice_number || (data.id ? `#${data.id}` : 'Draft')],
+    ['Date', fmtDate(data.invoice_date)],
+    ...(meta.key === 'quotation' ? [['Valid Until', fmtDate(data.valid_until)]] : []),
+    ['Reference', data.reference || '-'],
+    ['Place of Supply', `${data.state_name || data.state || '-'} (${data.state_code || data.state || '00'})`],
   ];
-  let rowY = y + 14 + 16;
-  for (const [lab, val] of rows) {
-    doc.font('DV').fontSize(9).fillColor(GRAY).text(lab, m, rowY, { width: 110 });
-    doc.font('DVB').fontSize(9).fillColor(DARK).text(val || '', m + 110, rowY, { width: W - 150 });
-    rowY += 14;
-  }
-  y = rowY + 16;
+  const leftH = 24 + partyLines.length * 13 + boxPad;
+  const rightH = 24 + docRows.length * 14 + boxPad;
+  const boxH = Math.max(leftH, rightH, 90);
 
-  // ---------- Line items table ----------
-  const col = {
-    no: m + 8,
-    desc: m + 34,
-    units: m + W - 260,
-    price: m + W - 165,
-    amt: m + W - 72,
-  };
-  doc.rect(m, y, W, 24).fill(DARK);
-  doc.fillColor('#ffffff').font('DVB').fontSize(8);
-  doc.text('Sr.No', col.no, y + 8, { width: 24 });
-  doc.text('DESCRIPTION', col.desc, y + 8);
-  doc.text('NO. OF PARTICIPANTS', col.units, y + 8, { width: 90, align: 'right' });
-  doc.text('UNIT PRICE (₹)', col.price, y + 8, { width: 90, align: 'right' });
-  doc.text('AMOUNT (₹)', col.amt, y + 8, { width: 70, align: 'right' });
-  y += 24;
-
-  items.forEach((it, idx) => {
-    const rh = 32;
-    if (idx % 2 === 0) doc.rect(m, y, W, rh).fill('#fafafa');
-    doc.fillColor(DARK).font('DVB').fontSize(8.5).text(String(it.no), col.no, y + 12, { width: 24 });
-    doc.font('DV').fontSize(8.5).text(it.description, col.desc, y + 12, { width: col.units - col.desc - 6 });
-    doc.text(String(it.participants), col.units, y + 12, { width: 90, align: 'right' });
-    doc.text(CURRENCY + formatINR(it.unit_price), col.price, y + 12, { width: 90, align: 'right' });
-    doc.font('DVB').text(CURRENCY + formatINR(it.amount), col.amt, y + 12, { width: 70, align: 'right' });
-    y += rh;
+  // left box
+  doc.roundedRect(leftX, y, boxW, boxH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
+  doc.rect(leftX, y, boxW, 20).fill(accentTint);
+  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('BILLED TO', leftX + boxPad, y + 6);
+  let ly = y + 28;
+  partyLines.forEach((line, idx) => {
+    const isName = idx === 0;
+    const isGstin = String(line).startsWith('GSTIN:');
+    doc.font(isName ? 'DVB' : 'DV').fontSize(isName ? 9.5 : 8.2).fillColor(isName ? DARK : (isGstin ? MUTED : GRAY))
+      .text(line, leftX + boxPad, ly, { width: boxW - boxPad * 2 });
+    ly = doc.y + 2;
   });
-  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();
+
+  // right box
+  doc.roundedRect(rightX, y, boxW, boxH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
+  doc.rect(rightX, y, boxW, 20).fill(accentTint);
+  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('DOCUMENT DETAILS', rightX + boxPad, y + 6);
+  let ry = y + 28;
+  docRows.forEach(([label, value]) => {
+    doc.font('DV').fontSize(8).fillColor(MUTED).text(label, rightX + boxPad, ry, { width: 85 });
+    doc.font('DVB').fontSize(8).fillColor(DARK).text(String(value || '-'), rightX + boxPad + 90, ry, { width: boxW - boxPad * 2 - 90, align: 'right' });
+    ry += 14;
+  });
+
+  y += boxH + 16;
+
+  // items table
+  const cols = [
+    { key: 'sr', label: 'Sr.', x: m, w: 28, align: 'center' },
+    { key: 'desc', label: 'Description', x: m + 28, w: W - 28 - 78 - 42 - 90 - 95, align: 'left' },
+    { key: 'sac', label: 'SAC / HSN', x: 0, w: 78, align: 'center' },
+    { key: 'qty', label: 'Qty', x: 0, w: 42, align: 'center' },
+    { key: 'rate', label: 'Rate', x: 0, w: 90, align: 'right' },
+    { key: 'amt', label: 'Amount', x: 0, w: 95, align: 'right' },
+  ];
+  // compute x positions from widths
+  let cx = m;
+  for (const c of cols) { c.x = cx; cx += c.w; }
+
+  const drawTableHeader = () => {
+    doc.rect(m, y, W, 20).fill(accentRgb);
+    doc.font('DVB').fontSize(7.5).fillColor('#ffffff');
+    cols.forEach((c) => {
+      const pad = c.align === 'left' ? 6 : 4;
+      doc.text(c.label, c.x + pad, y + 6, { width: c.w - pad * 2, align: c.align });
+    });
+    y += 20;
+  };
+
+  drawTableHeader();
+
+  const sac = data.sac || '999293';
+  items.forEach((it, i) => {
+    const descH = Math.max(16, doc.heightOfString(it.description || '—', { width: cols[1].w - 12, font: 'DV', size: 8.3 }));
+    const rowH = Math.max(24, descH + 10);
+    if (y + rowH > pageBottom() - 170) { doc.addPage(); y = doc.page.margins.top; drawTableHeader(); }
+    if (i % 2 === 1) doc.rect(m, y, W, rowH).fill('#f9fafb');
+    doc.strokeColor('#eef2f7').lineWidth(0.5).moveTo(m, y + rowH).lineTo(m + W, y + rowH).stroke();
+    doc.fillColor(DARK).font('DV').fontSize(8.3);
+    doc.text(String(i + 1), cols[0].x, y + 7, { width: cols[0].w, align: 'center' });
+    doc.text(it.description || '—', cols[1].x + 6, y + 7, { width: cols[1].w - 12 });
+    doc.text(sac, cols[2].x, y + 7, { width: cols[2].w, align: 'center' });
+    doc.text(String(it.participants), cols[3].x, y + 7, { width: cols[3].w, align: 'center' });
+    doc.text(money(symbol, it.unit_price), cols[4].x + 4, y + 7, { width: cols[4].w - 8, align: 'right' });
+    doc.font('DVB').text(money(symbol, it.amount), cols[5].x + 4, y + 7, { width: cols[5].w - 8, align: 'right' });
+    y += rowH;
+  });
+  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(0.8).stroke();
   y += 12;
 
-  // ---------- Summary ----------
-  const sx = m + W - 240;
-  const vx = m + W - 96;
-  const line = (label, value) => {
-    doc.font('DV').fontSize(9).fillColor(GRAY).text(label, sx, y, { width: 130 });
-    doc.font('DVB').fontSize(9).fillColor(DARK).text(value, vx, y, { width: 90, align: 'right' });
-    y += 16;
-  };
+  // summary: words (left) + totals (right)
+  y = ensureSpace(doc, y, 120, 140);
+  const totalsW = 260;
+  const wordsW = W - totalsW - 16;
+  const wordsX = m;
+  const totX = m + W - totalsW;
 
-  line('Sub-Total', CURRENCY + formatINR(data.subtotal || 0));
+  doc.font('DVB').fontSize(7.5).fillColor(MUTED).text('Amount in Words', wordsX, y);
+  doc.font('DVB').fontSize(8.8).fillColor(DARK).text(toWords(data.total_amount || 0), wordsX, y + 14, { width: wordsW, lineGap: 2 });
+  doc.font('DV').fontSize(7.5).fillColor(MUTED).text('Tax payable under reverse charge: No', wordsX, doc.y + 8, { width: wordsW });
+
+  const totRows = [];
+  totRows.push(['Taxable Value', money(symbol, data.subtotal || 0)]);
   if (data.gst_type === 'cgst_sgst') {
-    line(`C.G.S.T (${data.cgst_rate}%)`, CURRENCY + formatINR(data.cgst || 0));
-    line(`S.G.S.T (${data.sgst_rate}%)`, CURRENCY + formatINR(data.sgst || 0));
+    totRows.push([`CGST @ ${data.cgst_rate}%`, money(symbol, data.cgst || 0)]);
+    totRows.push([`SGST @ ${data.sgst_rate}%`, money(symbol, data.sgst || 0)]);
   } else if (data.gst_type === 'igst') {
-    line(`I.G.S.T (${data.igst_rate}%)`, CURRENCY + formatINR(data.igst || 0));
+    totRows.push([`IGST @ ${data.igst_rate}%`, money(symbol, data.igst || 0)]);
   } else {
-    line('I.G.S.T (0%) — Export / Zero Rated', CURRENCY + formatINR(0));
+    totRows.push(['IGST (0%) — Export / Zero Rated', money(symbol, 0)]);
   }
-
-  doc.font('DVB').fontSize(11).fillColor(DARK).text('Total', sx, y, { width: 130 });
-  doc.text(CURRENCY + formatINR(data.total_amount || 0), vx, y, { width: 90, align: 'right' });
-  y += 24;
-
   const ro = Number(data.round_off) || 0;
-  doc.font('DV').fontSize(7.5).fillColor(GRAY).text(
-    `Round Off: ${ro > 0 ? '+' : ''}${CURRENCY}${formatINR(ro)}`,
-    sx, y - 20, { width: 150, align: 'left' }
-  );
+  if (Math.abs(ro) > 0.001) totRows.push(['Round Off', `${ro > 0 ? '+' : '-'}${money(symbol, Math.abs(ro))}`]);
 
-  // ---------- Amount in words ----------
-  doc.font('DVB').fontSize(8).fillColor(DARK).text(`Total Cost In Words (${CURRENCY}):`, m, y + 4);
-  doc.font('DV').fontSize(8).fillColor(GRAY).text(toWords(data.total_amount || 0), m, y + 16, { width: W - 210, lineGap: 2 });
-  y += 42;
+  let ty = y;
+  totRows.forEach(([label, value]) => {
+    doc.font('DV').fontSize(8.3).fillColor(GRAY).text(label, totX, ty, { width: 140 });
+    doc.font('DVB').fontSize(8.3).fillColor(DARK).text(value, totX + 140, ty, { width: totalsW - 140, align: 'right' });
+    ty += 16;
+  });
+  // total bar
+  doc.rect(totX, ty + 2, totalsW, 22).fill(accentRgb);
+  doc.font('DVB').fontSize(9.5).fillColor('#ffffff').text('Total Amount', totX + 8, ty + 7, { width: 120 });
+  doc.text(money(symbol, data.total_amount || 0), totX + 128, ty + 7, { width: totalsW - 136, align: 'right' });
+  ty += 30;
 
-  if (meta.key !== 'invoice') {
-    doc.font('DVB').fontSize(9).fillColor(DARK).text('Note: This is not a tax invoice.', m, y, { width: W });
+  y = Math.max(doc.y, ty) + 14;
+
+  // bank details + signature
+  y = ensureSpace(doc, y, 110, 120);
+  const bankW = (W - gap) * 0.58;
+  const sigW = W - gap - bankW;
+  const bankX = m;
+  const sigX = m + bankW + gap;
+  const footH = 86;
+  doc.roundedRect(bankX, y, bankW, footH, 4).lineWidth(0.8).strokeColor(BORDER).stroke();
+  doc.rect(bankX, y, bankW, 20).fill(accentTint);
+  doc.font('DVB').fontSize(7.5).fillColor(GRAY).text('BANK DETAILS', bankX + boxPad, y + 6);
+  const bankLines = [
+    `Account Name: ${data.bank_account_name || '-'}`,
+    `Account No.: ${data.bank_account_number || '-'}`,
+    `IFSC Code: ${data.bank_ifsc || '-'}`,
+    data.bank_account_type ? `Account Type: ${data.bank_account_type}` : '',
+  ].filter(Boolean);
+  let by = y + 28;
+  doc.font('DV').fontSize(8.2).fillColor(DARK);
+  bankLines.forEach((line) => { doc.text(line, bankX + boxPad, by, { width: bankW - boxPad * 2 }); by += 13; });
+
+  // signature
+  doc.font('DVB').fontSize(8.5).fillColor(DARK).text(`For ${data.entity_name || 'NeoSkills'}`, sigX, y + 6, { width: sigW, align: 'right' });
+  if (data.poc) doc.font('DV').fontSize(7.8).fillColor(MUTED).text(`POC: ${data.poc}`, sigX, y + 20, { width: sigW, align: 'right' });
+  doc.moveTo(sigX + 20, y + 58).lineTo(sigX + sigW, y + 58).strokeColor(BORDER).lineWidth(0.8).stroke();
+  doc.font('DV').fontSize(8).fillColor(GRAY).text('Authorised Signatory', sigX, y + 62, { width: sigW, align: 'right' });
+  doc.font('DV').fontSize(6.8).fillColor(MUTED).text('This is a system-generated document and does not require a physical signature.', sigX, y + 73, { width: sigW, align: 'right', lineGap: 1 });
+
+  y += footH + 10;
+
+  if (!isInvoice) {
+    y = ensureSpace(doc, y, 20, 100);
+    doc.font('DVB').fontSize(8.5).fillColor('#92400e').text('Note: This is not a tax invoice.', m, y);
     y += 18;
   }
 
-  // ---------- For / Bank details + POC ----------
-  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();
-  y += 10;
-  doc.font('DVB').fontSize(9).fillColor(DARK).text('For', m, y);
-  doc.moveTo(m + 30, y + 4).lineTo(m + 106, y + 4).strokeColor(BORDER).lineWidth(1).stroke();
-  doc.font('DV').fontSize(8.5).fillColor(GRAY);
-  const bank = [
-    `Account Name: ${data.bank_account_name || ''}`,
-    `Account No.: ${data.bank_account_number || ''}`,
-    `IFSC Code: ${data.bank_ifsc || ''}`,
-    `Type: ${data.bank_account_type || ''}`,
-  ];
-  bank.forEach((line2, i) => doc.text(line2, m, y + 12 + i * 12));
-  if (data.poc) doc.font('DVB').fontSize(10).fillColor(DARK).text(data.poc, m + W - 120, y + 12, { width: 120, align: 'right' });
-  y += 12 + bank.length * 12 + 10;
+  // terms
+  const terms = Array.isArray(data.terms) ? data.terms : [];
+  if (terms.length) {
+    y = ensureSpace(doc, y, 40, 80);
+    doc.font('DVB').fontSize(8.5).fillColor(DARK).text('Terms & Conditions', m, y);
+    y += 14;
+    terms.forEach((t, i) => {
+      y = ensureSpace(doc, y, 14, 60);
+      doc.font('DV').fontSize(7.5).fillColor(GRAY).text(`${i + 1}. ${t}`, m, y, { width: W, lineGap: 1.5 });
+      y = doc.y + 2;
+    });
+  }
 
-  // ---------- Footer line ----------
-  doc.moveTo(m, y).lineTo(m + W, y).strokeColor(BORDER).lineWidth(1).stroke();
-  y += 8;
-  doc.font('DVB').fontSize(8).fillColor(DARK).text(data.entity_name || 'NeoSkills', m, y);
-  doc.font('DV').fontSize(8).fillColor(GRAY);
-  doc.text(`${data.phone || ''}`, m, y + 10);
-  doc.text(`GST Number ${data.supplier_gstin || ''}   Invoice Subject ${data.jurisdiction || ''}   Pan Card Number: ${data.pan || ''}`, m, y + 20);
-  doc.text(`HSN/SAC: ${data.sac || ''}${data.sac_description ? `: ${data.sac_description}` : ''}`, m, y + 30);
-  y += 46;
-
-  // ---------- Terms & Compliance ----------
-  const termsTop = Math.min(y + 6, doc.page.height - 170);
-  doc.font('DVB').fontSize(8.5).fillColor(DARK).text('TERMS & COMPLIANCE', m, termsTop);
-  const terms = Array.isArray(data.terms) ? data.terms : data.terms ? JSON.parse(data.terms) : [];
-  terms.forEach((t, i) => {
-    doc.font('DV').fontSize(7.5).fillColor(GRAY).text(`${i + 1}. ${t}`, m, termsTop + 14 + i * 12, { width: W - 200, lineGap: 2 });
-  });
+  // footer on every page
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    const fy = doc.page.height - doc.page.margins.bottom + 10;
+    doc.moveTo(m, fy).lineTo(m + W, fy).strokeColor(BORDER).lineWidth(0.6).stroke();
+    doc.font('DV').fontSize(7.5).fillColor(MUTED).text(`${data.entity_name || 'NeoSkills'} · ${data.website || 'www.neoskills.co.in'}`, m, fy + 5, { width: W / 2, lineBreak: false });
+    doc.text(`Page ${i - range.start + 1} of ${range.count}`, m + W / 2, fy + 5, { width: W / 2, align: 'right', lineBreak: false });
+  }
 
   doc.end();
   return new Promise((resolve, reject) => {

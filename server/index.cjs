@@ -3029,6 +3029,8 @@ app.get('/api/gst-invoices/:id/pdf', auth(['admin', 'manager', 'ops']), async (r
     const payload = {
       ...inv,
       items: inv.items,
+      currency: inv.currency || 'INR',
+      doc_color: inv.doc_color || DEFAULT_COLOR,
       entity_name: settings.entity_name,
       supplier_address: inv.supplier_address || settings.address,
       phone: settings.phone,
