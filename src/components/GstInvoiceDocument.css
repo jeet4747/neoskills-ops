@@ -132,10 +132,12 @@
   border-bottom: 1px solid #d8e0e9;
 }
 
-.gst-box .in { padding: 10px 11px; min-height: 92px; }
+.gst-box .in { padding: 10px 11px; min-height: 92px; color: #374151; }
 
-.gst-party { display: flex; flex-direction: column; gap: 2px; }
+.gst-party { display: flex; flex-direction: column; gap: 2px; color: #374151; }
 .gst-party strong { font-size: 13px; color: #111827; }
+.gst-party span { color: #374151 !important; }
+.gst-party .gst-muted { color: #6b7280 !important; }
 .gst-muted { color: #6b7280; }
 
 .gst-kv { display: flex; flex-direction: column; gap: 4px; }
