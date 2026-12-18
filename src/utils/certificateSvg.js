@@ -2,7 +2,7 @@ const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => (
 
 export const CERTIFICATE_BRANDS = [
   { key: 'neoskills', name: 'NeoSkills', logo: '/logo/nsl-logo-cropped.png', logoBox: { x: 593, y: 40, width: 350, height: 186 } },
-  { key: 'careervue', name: 'CareerVUE', logo: '/logo/careervu%20logo%20final.png', logoBox: { x: 648, y: 28, width: 240, height: 216 } },
+  { key: 'careervue', name: 'CareerVUE', logo: '/logo/careervu-logo-cropped.png', logoBox: { x: 528, y: 82, width: 480, height: 102 } },
 ];
 
 export function certificateBrand(key) {

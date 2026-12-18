@@ -6,7 +6,7 @@ const { Resvg } = require('@resvg/resvg-js');
 // that brand's logo baked in. Candidate text is overlaid later at request time.
 const TEMPLATES = [
   { company: 'neoskills', logoFile: 'nsl-logo-cropped.png', output: 'certificate-template.png' },
-  { company: 'careervue', logoFile: 'careervu logo final.png', output: 'certificate-template-careervue.png' },
+  { company: 'careervue', logoFile: 'careervu-logo-cropped.png', output: 'certificate-template-careervue.png' },
 ];
 
 async function build() {

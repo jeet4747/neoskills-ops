@@ -9,7 +9,7 @@ const BRAND = {
 };
 const LOGO_PATHS = {
   neoskills: path.join(__dirname, '../public/logo/nsl-logo-cropped.png'),
-  careervue: path.join(__dirname, '../public/logo/careervu logo final.png'),
+  careervue: path.join(__dirname, '../public/logo/careervu-logo-cropped.png'),
 };
 const STAMP_PATH = path.join(__dirname, 'assets/stamp.png');
 const FONT_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans.ttf');
@@ -75,9 +75,8 @@ function generateReceipt(data) {
   doc.fillColor(midGray).font('DejaVu').fontSize(7).text('ORIGINAL FOR RECIPIENT', margin + 92, y + 16, { width: 146, align: 'center' });
 
   const logoPath = LOGO_PATHS[data.company] || LOGO_PATHS.neoskills;
-  const isCareerVue = data.company === 'careervue';
   if (fs.existsSync(logoPath)) {
-    doc.image(logoPath, margin, y + (isCareerVue ? 30 : 38), { fit: isCareerVue ? [60, 58] : [115, 42], align: 'left' });
+    doc.image(logoPath, margin, y + 38, { fit: [115, 42], align: 'left' });
   }
 
   const brandX = margin + 120;
