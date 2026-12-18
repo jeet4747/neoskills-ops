@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
-import { buildCertificateSvg } from '../utils/certificateSvg';
+import { buildCertificateSvg, CERTIFICATE_BRANDS } from '../utils/certificateSvg';
 
-const empty = { candidate: '', course: '', start: '', end: '', hours: '' };
+const empty = { company: 'neoskills', candidate: '', course: '', start: '', end: '', hours: '' };
 const dateLabel = (value) => value ? new Date(`${value}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
 
 export default function CertificateGenerator() {
@@ -19,7 +19,7 @@ export default function CertificateGenerator() {
   const hasDetails = detailKeys.some((key) => form[key].trim());
   const complete = detailKeys.every((key) => form[key].trim());
   const certificate = hasDetails ? { ...form, candidate: form.candidate.trim(), course: form.course.trim() } : null;
-  const svg = buildCertificateSvg({ ...certificate, startLabel: dateLabel(certificate?.start), endLabel: dateLabel(certificate?.end) });
+  const svg = buildCertificateSvg({ ...certificate, company: form.company, startLabel: dateLabel(certificate?.start), endLabel: dateLabel(certificate?.end) });
 
   async function download() {
     if (!complete || downloading) return;
@@ -29,10 +29,16 @@ export default function CertificateGenerator() {
     finally { setDownloading(false); }
   }
   return <div className="space-y-5 certificate-page">
-    <div><h1 className="text-2xl font-bold text-gray-900">Certificate Generator</h1><p className="text-sm text-gray-500 mt-1">Create and download a Neoskills certificate of completion.</p></div>
+    <div><h1 className="text-2xl font-bold text-gray-900">Certificate Generator</h1><p className="text-sm text-gray-500 mt-1">Create and download a certificate of completion.</p></div>
     <div className="grid grid-cols-1 xl:grid-cols-[350px_minmax(0,1fr)] gap-5 items-start">
       <section className="card p-5 space-y-4 cert-form">
         <div><h2 className="font-semibold text-gray-900">Candidate details</h2><p className="text-xs text-gray-500 mt-1">The certificate preview updates as you type.</p></div>
+        <label className="block">
+          <span className="text-xs font-medium text-gray-600 mb-1.5 block">Company / Brand</span>
+          <select className="input-field" value={form.company} onChange={set('company')}>
+            {CERTIFICATE_BRANDS.map((brand) => <option key={brand.key} value={brand.key}>{brand.name}</option>)}
+          </select>
+        </label>
         {[
           ['candidate', 'Candidate name', 'text', 'Full name'], ['course', 'Course name', 'text', 'Course completed'],
           ['start', 'Training start date', 'date', ''], ['end', 'Training end date', 'date', ''], ['hours', 'Total training hours', 'number', 'e.g. 40'],

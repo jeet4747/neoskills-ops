@@ -2,9 +2,17 @@ const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
 
-// This fixed artwork is rendered once from the SVG design. Download requests
-// only add the candidate's text and package the prepared image into a PDF.
-const template = fs.readFileSync(path.join(__dirname, '..', 'public', 'certificate-template.png'));
+// Fixed artwork is rendered once per brand from the SVG design (see
+// build_certificate_template.cjs). Download requests only add the candidate's
+// text and package the matching prepared image into a PDF.
+const publicDir = path.join(__dirname, '..', 'public');
+const defaultTemplate = fs.readFileSync(path.join(publicDir, 'certificate-template.png'));
+const templates = {
+  neoskills: defaultTemplate,
+  careervue: fs.existsSync(path.join(publicDir, 'certificate-template-careervue.png'))
+    ? fs.readFileSync(path.join(publicDir, 'certificate-template-careervue.png'))
+    : defaultTemplate,
+};
 
 function renderCertificatePdf(data) {
   return new Promise((resolve, reject) => {
@@ -13,7 +21,7 @@ function renderCertificatePdf(data) {
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
-    doc.image(template, 0, 0, { width: 1152, height: 768 });
+    doc.image(templates[data.company] || defaultTemplate, 0, 0, { width: 1152, height: 768 });
 
     const candidate = String(data.candidate || '').toUpperCase();
     const course = String(data.course || '').toUpperCase();
