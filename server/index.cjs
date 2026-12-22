@@ -3130,55 +3130,109 @@ function istTodayStr() {
 // Live "Performer of the Day" for today (IST). Ranked continuously by real
 // activity: new nominations (enrollments) + payments added today (pending/approved).
 // No 5 PM wait and no manual daily-report dependency.
+// NOTE: scope intentionally matches existing rule (role='sales', active, not removed).
+// HR users with canSell can create enrollments/payments but are not included here.
 app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
   try {
     const day = istTodayStr();
     const result = await query(`
-      SELECT u.id, u.name,
-             COALESCE(en.nominations, 0)::int AS nominations,
-             COALESCE(pa.payments_added, 0)::int AS payments_added,
-             COALESCE(pa.pending_payments, 0)::int AS pending_payments,
-             COALESCE(ca.calls, 0)::int AS calls
-      FROM users u
-      LEFT JOIN (
-        SELECT e.sales_user_id AS id, COUNT(*) AS nominations
+      WITH included AS (
+        SELECT id, name FROM users
+        WHERE role = 'sales' AND status = 'active' AND removed_at IS NULL
+      ),
+      noms AS (
+        SELECT e.sales_user_id AS id, COUNT(*)::int AS nominations
         FROM enrollments e
+        JOIN included u ON u.id = e.sales_user_id
         WHERE (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
         GROUP BY e.sales_user_id
-      ) en ON en.id = u.id
-      LEFT JOIN (
+      ),
+      pays AS (
         SELECT p.sales_user_id AS id,
-               COUNT(*) AS payments_added,
-               COUNT(*) FILTER (WHERE p.status = 'pending_approval') AS pending_payments
+               COUNT(*)::int AS payments_added,
+               COUNT(*) FILTER (WHERE p.status = 'pending_approval')::int AS pending_payments,
+               COALESCE(SUM(p.amount_paid) FILTER (WHERE p.status = 'approved'), 0) AS approved_amount,
+               COALESCE(SUM(p.amount_paid) FILTER (WHERE p.status = 'pending_approval'), 0) AS pending_amount
         FROM payments p
+        JOIN included u ON u.id = p.sales_user_id
         WHERE (p.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
         GROUP BY p.sales_user_id
-      ) pa ON pa.id = u.id
-      LEFT JOIN (
-        SELECT a.user_id AS id, COALESCE(SUM(a.connected_calls), 0) AS calls
+      ),
+      calls AS (
+        SELECT a.user_id AS id, COALESCE(SUM(a.connected_calls), 0)::int AS calls
         FROM attendance a
+        JOIN included u ON u.id = a.user_id
         WHERE a.date = $1::date
         GROUP BY a.user_id
-      ) ca ON ca.id = u.id
-      WHERE u.role = 'sales'
-        AND u.status = 'active' AND u.removed_at IS NULL
-        AND (COALESCE(en.nominations, 0) > 0 OR COALESCE(pa.payments_added, 0) > 0 OR COALESCE(ca.calls, 0) > 0)
+      )
+      SELECT u.id, u.name,
+             COALESCE(n.nominations, 0)::int AS nominations,
+             COALESCE(p.payments_added, 0)::int AS payments_added,
+             COALESCE(p.pending_payments, 0)::int AS pending_payments,
+             COALESCE(p.approved_amount, 0) AS approved_amount,
+             COALESCE(p.pending_amount, 0) AS pending_amount,
+             COALESCE(c.calls, 0)::int AS calls
+      FROM included u
+      LEFT JOIN noms n ON n.id = u.id
+      LEFT JOIN pays p ON p.id = u.id
+      LEFT JOIN calls c ON c.id = u.id
+      WHERE (COALESCE(n.nominations, 0) > 0 OR COALESCE(p.payments_added, 0) > 0 OR COALESCE(c.calls, 0) > 0)
       ORDER BY nominations DESC, payments_added DESC, pending_payments DESC, calls DESC, u.name
     `, [day]);
+
+    const feedRes = await query(`
+      SELECT e.id, e.created_at, e.course_name, e.batch_name, e.total_amount, e.status,
+             s.name AS candidate_name,
+             u.name AS nominated_by,
+             COALESCE(ap.paid_amount, 0) AS paid_amount,
+             GREATEST(e.total_amount - COALESCE(ap.paid_amount, 0), 0) AS balance_amount
+      FROM enrollments e
+      JOIN users u ON u.id = e.sales_user_id
+      JOIN students s ON s.id = e.student_id
+      LEFT JOIN (
+        SELECT enrollment_id, COALESCE(SUM(amount_paid), 0) AS paid_amount
+        FROM payments
+        WHERE status = 'approved'
+        GROUP BY enrollment_id
+      ) ap ON ap.enrollment_id = e.id
+      WHERE u.role = 'sales' AND u.status = 'active' AND u.removed_at IS NULL
+        AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
+      ORDER BY e.created_at DESC, e.id DESC
+    `, [day]);
+
     const rows = result.rows.map((r) => ({
       id: r.id,
       name: String(r.name || '').trim(),
       nominations: Number(r.nominations) || 0,
       payments_added: Number(r.payments_added) || 0,
       pending_payments: Number(r.pending_payments) || 0,
+      approved_amount: Number(r.approved_amount) || 0,
+      pending_amount: Number(r.pending_amount) || 0,
       calls: Number(r.calls) || 0,
+    }));
+    const nominations_feed = feedRes.rows.map((r) => ({
+      id: r.id,
+      created_at: r.created_at,
+      nominated_by: String(r.nominated_by || '').trim(),
+      candidate_name: String(r.candidate_name || '').trim(),
+      course_name: r.course_name || '',
+      batch_name: r.batch_name || '',
+      total_amount: Number(r.total_amount) || 0,
+      amount_paid: Number(r.paid_amount) || 0,
+      balance: Number(r.balance_amount) || 0,
+      status: r.status || '',
     }));
     res.json({
       date: day,
-      total_nominations: rows.reduce((s, r) => s + r.nominations, 0),
+      total_nominations: nominations_feed.length,
       total_payments_added: rows.reduce((s, r) => s + r.payments_added, 0),
+      total_payments_pending: rows.reduce((s, r) => s + r.pending_payments, 0),
+      total_approved_amount: rows.reduce((s, r) => s + r.approved_amount, 0),
+      total_pending_amount: rows.reduce((s, r) => s + r.pending_amount, 0),
       total_calls: rows.reduce((s, r) => s + r.calls, 0),
+      active_counsellors: rows.filter((r) => r.nominations > 0 || r.payments_added > 0 || r.calls > 0).length,
       rows,
+      nominations_feed,
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -3230,6 +3284,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
       calls: Number(r.calls) || 0,
       calls_day: Number(r.calls_day) || 0,
       nominations_day: Number(r.nominations_day) || 0,
+      payments_day: Number(r.payments_day) || 0,
       pending_approvals: Number(r.pending_approvals) || 0,
       late_logins: Number(r.late_logins) || 0,
       target: r.target == null ? null : Number(r.target),
@@ -3267,8 +3322,13 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
         + (r.late_logins >= 3 ? 0.04 : 0)
         + (r.pending_approvals >= 3 ? 0.04 : 0);
 
-      return { ...r, reasons: reasons.slice(0, 4), score };
+      return { ...r, reasons, score, flagged: reasons.some((x) => !x.startsWith('Below team average on activity')) || score > 0 };
     }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+
+    // Return every counsellor who meets an existing flagging reason (not just top 4).
+    // Fallback: keep top 4 if no explicit flags exist (preserves prior behaviour).
+    const flagged = scored.filter((r) => r.flagged && !(r.reasons.length === 1 && r.reasons[0] === 'Below team average on activity'));
+    const rowsOut = flagged.length ? flagged : scored.slice(0, 4);
 
     res.json({
       date: day,
@@ -3279,7 +3339,7 @@ app.get('/api/dashboard/review-needed', auth(['admin', 'manager', 'ops']), async
         deals: Math.round(avgDeals),
         revenue: Math.round(avgRevenue),
       },
-      rows: scored.slice(0, 4),
+      rows: rowsOut,
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
