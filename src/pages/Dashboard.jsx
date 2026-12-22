@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users, Clock, TrendingUp, TrendingDown, AlertCircle, CheckCircle,
@@ -137,6 +137,16 @@ export default function Dashboard() {
   const [showPending, setShowPending] = useState(false);
   const [performerToday, setPerformerToday] = useState(null);
   const [reviewNeeded, setReviewNeeded] = useState(null);
+  const [performerLoading, setPerformerLoading] = useState(true);
+  const [reviewLoading, setReviewLoading] = useState(true);
+  const [performerError, setPerformerError] = useState(null);
+  const [reviewError, setReviewError] = useState(null);
+  const [performerUpdatedAt, setPerformerUpdatedAt] = useState(null);
+  const [performerReconnecting, setPerformerReconnecting] = useState(false);
+  const performerInflight = useRef(false);
+  const reviewInflight = useRef(false);
+  const performerReq = useRef(0);
+  const reviewReq = useRef(0);
   const [teamSort, setTeamSort] = useState({ key: 'achieved', dir: 'desc' });
 
   const [targets, setTargets] = useState([]);
@@ -172,19 +182,99 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [selectedMonth]);
 
-  // Refresh live cards when someone submits the 5 PM daily report, and poll
-  // so managers see updated numbers after 5 PM without a manual refresh.
+  // Refresh dashboard data when someone submits the 5 PM daily report.
   useEffect(() => {
-    const onDailyReport = () => { load(); };
+    const onDailyReport = () => { load(); refreshPerformer(true); refreshReview(true); };
     window.addEventListener('neoops:daily-report-saved', onDailyReport);
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') load();
-    }, 45000);
-    return () => {
-      window.removeEventListener('neoops:daily-report-saved', onDailyReport);
-      clearInterval(id);
+    return () => window.removeEventListener('neoops:daily-report-saved', onDailyReport);
+  }, [selectedMonth, isManager]);
+
+  const refreshPerformer = useCallback(async (manual = false) => {
+    if (performerInflight.current) return;
+    if (document.visibilityState !== 'visible' && !manual) return;
+    performerInflight.current = true;
+    const reqId = ++performerReq.current;
+    try {
+      const data = await api.dashboard.performerToday();
+      if (reqId !== performerReq.current) return; // ignore out-of-date response
+      setPerformerToday(data);
+      setPerformerError(null);
+      setPerformerReconnecting(false);
+      setPerformerUpdatedAt(new Date());
+    } catch (e) {
+      if (reqId !== performerReq.current) return;
+      setPerformerError(e.message || 'Failed to refresh');
+      setPerformerReconnecting(true);
+      // keep last good data on screen
+    } finally {
+      if (reqId === performerReq.current) {
+        performerInflight.current = false;
+        setPerformerLoading(false);
+      }
+    }
+  }, []);
+
+  const refreshReview = useCallback(async (manual = false) => {
+    if (!isManager) return;
+    if (reviewInflight.current) return;
+    if (document.visibilityState !== 'visible' && !manual) return;
+    reviewInflight.current = true;
+    const reqId = ++reviewReq.current;
+    try {
+      const data = await api.dashboard.reviewNeeded();
+      if (reqId !== reviewReq.current) return;
+      setReviewNeeded(data);
+      setReviewError(null);
+    } catch (e) {
+      if (reqId !== reviewReq.current) return;
+      // Keep last good data on screen (and keep prior error state visible via banner logic in UI if desired).
+      setReviewError(e.message || 'Failed to refresh');
+    } finally {
+      if (reqId === reviewReq.current) {
+        reviewInflight.current = false;
+        setReviewLoading(false);
+      }
+    }
+  }, [isManager]);
+
+  // Performer: poll every 5s (all dashboard users). Review: poll every 30s (managers only).
+  // Separate timers; never overlap with in-flight request; pause while hidden; refetch on return/reconnect.
+  useEffect(() => {
+    let perfId = null;
+    let reviewId = null;
+
+    const start = () => {
+      stop();
+      refreshPerformer(true);
+      perfId = setInterval(() => refreshPerformer(false), 5000);
+      if (isManager) {
+        refreshReview(true);
+        reviewId = setInterval(() => refreshReview(false), 30000);
+      }
     };
-  }, [selectedMonth]);
+    const stop = () => {
+      if (perfId) clearInterval(perfId);
+      if (reviewId) clearInterval(reviewId);
+      perfId = null; reviewId = null;
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') { refreshPerformer(true); refreshReview(true); start(); }
+      else stop();
+    };
+    const onOnline = () => { refreshPerformer(true); refreshReview(true); };
+    const onOffline = () => { setPerformerReconnecting(true); };
+
+    start();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [isManager, refreshPerformer, refreshReview]);
 
   async function load() {
     setLoading(true);
@@ -206,18 +296,14 @@ export default function Dashboard() {
         api.dashboard.trends({ month: selectedMonth }),
         isSales ? api.enrollments.list({}) : Promise.resolve([]),
         api.targets.list({ month: m, year: y }),
-        api.dashboard.performerToday(),
-        isManager ? api.dashboard.reviewNeeded() : Promise.resolve(null),
       ];
       if (isHR && canSell) promises.push(api.dashboard.hrOverview());
-      const [s, t, tr, rec, tgt, performer, review, hrOv] = await Promise.all(promises);
+      const [s, t, tr, rec, tgt, hrOv] = await Promise.all(promises);
       setSummary(s);
       setTeam(t);
       setTrends(tr.reverse());
       setRecent(rec);
       setTargets(tgt);
-      setPerformerToday(performer);
-      setReviewNeeded(review);
       if (hrOv) setHrData(hrOv);
       if (isSales) {
         const mine = tgt.find((t) => t.user_id === user.id);
@@ -419,187 +505,212 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* C. Team targets + performer / personal target */}
-      <div className={`grid grid-cols-1 gap-5 ${isManager ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
-        {(targets.length > 0 || team.length > 0) && (
-          <Card className={isManager ? 'xl:col-span-3' : 'xl:col-span-2'}>
-            <CardBody className="p-0">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-100 px-5 py-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-                    <Target size={17} />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold leading-tight text-ink">Team Targets</h3>
-                    <p className="text-[11px] text-slate-400">{currentMonthLabel} · ends 25 {MONTH_LABELS[tm - 1]}</p>
-                  </div>
-                </div>
-                <div className="min-w-[200px] flex-1">
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <p className="text-xs text-slate-500">
-                      <span className="font-bold text-ink">{teamTotalAchieved}</span> of {teamTotalTarget} nominations
-                    </p>
-                    <p className={`text-xs font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{teamPct}%</p>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-2 rounded-full transition-all duration-500"
-                      style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#1765E8' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {teamTotalTarget > 0 && (
-                <div className="grid grid-cols-2 gap-px border-b border-slate-100 bg-slate-100 sm:grid-cols-4">
-                  <div className="bg-slate-50/70 px-4 py-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Pending</p>
-                    <p className="text-sm font-bold text-ink">{remainingTarget}</p>
-                  </div>
-                  <div className="bg-slate-50/70 px-4 py-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Days left</p>
-                    <p className="text-sm font-bold text-ink">{daysLeft > 0 ? daysLeft : 'Ended'}</p>
-                  </div>
-                  <div className="bg-slate-50/70 px-4 py-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / day</p>
-                    <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
-                      {remainingTarget === 0 ? 'Done' : (perDayNeeded ?? '—')}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50/70 px-4 py-2.5">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / week</p>
-                    <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
-                      {remainingTarget === 0 ? 'Done' : (perWeekNeeded ?? '—')}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {teamTotalTarget > 0 && (
-                <div className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-[11px] font-semibold leading-snug sm:text-xs ${
-                  remainingTarget === 0
-                    ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
-                    : 'border-brand/10 bg-brand/5 text-brand'
-                }`}>
-                  {remainingTarget === 0
-                    ? 'Team target achieved.'
-                    : daysLeft > 0
-                      ? `Get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day (${perWeekNeeded}/week) for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'} to hit ${teamTotalTarget}.`
-                      : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
-                </div>
-              )}
-
-              <div className="max-h-[360px] overflow-y-auto px-4 pb-3 pt-1 [scrollbar-width:thin]">
-                <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2 lg:grid-cols-3">
-                  {teamRows.map((r) => {
-                    const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
-                    const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
-                    const perWeek = daysLeft > 0 ? Math.ceil(remaining / Math.max(1, Math.ceil(daysLeft / 7))) : null;
-                    return (
-                      <div key={r.id} className="flex items-center gap-2.5 border-b border-slate-50 py-2 last:border-0">
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-[11px] font-bold text-brand">
-                          {r.name?.charAt(0).toUpperCase()}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <p className="truncate text-xs font-medium text-ink" title={r.name}>{r.name}</p>
-                            {r.hasTarget ? (
-                              <p className="whitespace-nowrap text-[13px] font-bold text-slate-600">
-                                <span className="font-bold text-ink">{r.achieved}</span>/{r.target}
-                                <span className={`ml-1.5 font-bold ${r.pct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{r.pct}%</span>
-                              </p>
-                            ) : (
-                              <p className="whitespace-nowrap text-[11px] font-medium text-slate-400">No target</p>
-                            )}
-                          </div>
-                          {r.hasTarget && (
-                            <div className="mt-1 flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className="h-1.5 rounded-full transition-all duration-500"
-                                  style={{ width: `${r.pct}%`, backgroundColor: r.pct >= 100 ? '#10B981' : '#1765E8' }}
-                                />
-                              </div>
-                              <span className="whitespace-nowrap text-[11px] font-bold tabular-nums text-slate-500">
-                                {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day · ${perWeek}/wk` : `${remaining} left`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </CardBody>
-          </Card>
-        )}
-
-        {isSales && (
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Target size={17} className="text-brand" />
-                  <h3 className="font-semibold text-ink">Monthly Target</h3>
-                </div>
-                <button
-                  onClick={() => { setEditingTarget(true); setTargetInput(myTarget?.target_amount || ''); }}
-                  className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand transition hover:bg-brand/10"
-                >
-                  <Edit3 size={13} /> {myTarget ? 'Edit' : 'Set'}
-                </button>
-              </div>
-            </CardHeader>
-            <CardBody>
-              {myTarget ? (
-                <div>
-                  <div className="mb-2 flex items-end justify-between">
+      {/* C. Team targets (full width) */}
+      {(isSales || ((targets.length > 0 || team.length > 0) && isManager)) && (
+        <div className={`grid grid-cols-1 gap-5 ${isSales && (targets.length > 0 || team.length > 0) ? 'xl:grid-cols-3' : ''}`}>
+          {(targets.length > 0 || team.length > 0) && (
+            <Card className={isSales ? 'xl:col-span-2' : ''}>
+              <CardBody className="p-0">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-100 px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                      <Target size={17} />
+                    </div>
                     <div>
-                      <p className="text-xs text-slate-400">Nominations</p>
-                      <p className="text-3xl font-bold text-ink">
-                        {totalNominations}
-                        <span className="text-sm font-normal text-slate-400"> / {myTarget.target_amount}</span>
+                      <h3 className="font-semibold leading-tight text-ink">Team Targets</h3>
+                      <p className="text-[11px] text-slate-400">{currentMonthLabel} · ends 25 {MONTH_LABELS[tm - 1]}</p>
+                    </div>
+                  </div>
+                  <div className="min-w-[200px] flex-1">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <p className="text-xs text-slate-500">
+                        <span className="font-bold text-ink">{teamTotalAchieved}</span> of {teamTotalTarget} nominations
+                      </p>
+                      <p className={`text-xs font-bold ${teamPct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{teamPct}%</p>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-2 rounded-full transition-all duration-500"
+                        style={{ width: `${teamPct}%`, backgroundColor: teamPct >= 100 ? '#10B981' : '#1765E8' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {teamTotalTarget > 0 && (
+                  <div className="grid grid-cols-2 gap-px border-b border-slate-100 bg-slate-100 sm:grid-cols-4">
+                    <div className="bg-slate-50/70 px-4 py-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400">Pending</p>
+                      <p className="text-sm font-bold text-ink">{remainingTarget}</p>
+                    </div>
+                    <div className="bg-slate-50/70 px-4 py-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400">Days left</p>
+                      <p className="text-sm font-bold text-ink">{daysLeft > 0 ? daysLeft : 'Ended'}</p>
+                    </div>
+                    <div className="bg-slate-50/70 px-4 py-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / day</p>
+                      <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
+                        {remainingTarget === 0 ? 'Done' : (perDayNeeded ?? '—')}
                       </p>
                     </div>
-                    <p className="text-lg font-bold text-brand">
-                      {Math.min(100, Math.round((totalNominations / myTarget.target_amount) * 100))}%
-                    </p>
+                    <div className="bg-slate-50/70 px-4 py-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400">Need / week</p>
+                      <p className={`text-sm font-bold ${remainingTarget === 0 ? 'text-emerald-600' : 'text-brand'}`}>
+                        {remainingTarget === 0 ? 'Done' : (perWeekNeeded ?? '—')}
+                      </p>
+                    </div>
                   </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-2.5 rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, (totalNominations / myTarget.target_amount) * 100)}%`,
-                        backgroundColor: totalNominations >= myTarget.target_amount ? '#10B981' : '#1765E8',
-                      }}
-                    />
-                  </div>
-                  <p className="mt-2 text-xs text-slate-400">
-                    {totalNominations >= myTarget.target_amount
-                      ? 'Target achieved — well done.'
-                      : `${myTarget.target_amount - totalNominations} more nominations to reach your target.`}
-                  </p>
-                  {daysLeft > 0 && (
-                    <p className="mt-1 text-xs text-slate-400">
-                      {Math.ceil(Math.max(0, myTarget.target_amount - totalNominations) / daysLeft)}/day needed · {daysLeft} day{daysLeft === 1 ? '' : 's'} left
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <EmptyState icon={Target} title="No target set" text='Click "Set" to add your monthly target.' />
-              )}
-            </CardBody>
-          </Card>
-        )}
+                )}
 
-        {isManager && (
-          <PerformerToday
-            data={performerToday}
-            className={!(targets.length > 0 || team.length > 0) ? 'xl:col-span-4' : ''}
-          />
-        )}
-      </div>
+                {teamTotalTarget > 0 && (
+                  <div className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-[11px] font-semibold leading-snug sm:text-xs ${
+                    remainingTarget === 0
+                      ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
+                      : 'border-brand/10 bg-brand/5 text-brand'
+                  }`}>
+                    {remainingTarget === 0
+                      ? 'Team target achieved.'
+                      : daysLeft > 0
+                        ? `Get ${perDayNeeded} nomination${perDayNeeded === 1 ? '' : 's'} per day (${perWeekNeeded}/week) for the next ${daysLeft} day${daysLeft === 1 ? '' : 's'} to hit ${teamTotalTarget}.`
+                        : `${remainingTarget} nomination${remainingTarget === 1 ? '' : 's'} pending. Target period has ended.`}
+                  </div>
+                )}
+
+                <div className="max-h-[360px] overflow-y-auto px-4 pb-3 pt-1 [scrollbar-width:thin]">
+                  <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2 lg:grid-cols-3">
+                    {teamRows.map((r) => {
+                      const remaining = Math.max(0, (Number(r.target) || 0) - (Number(r.achieved) || 0));
+                      const perDay = daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
+                      const perWeek = daysLeft > 0 ? Math.ceil(remaining / Math.max(1, Math.ceil(daysLeft / 7))) : null;
+                      return (
+                        <div key={r.id} className="flex items-center gap-2.5 border-b border-slate-50 py-2 last:border-0">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-[11px] font-bold text-brand">
+                            {r.name?.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className="truncate text-xs font-medium text-ink" title={r.name}>{r.name}</p>
+                              {r.hasTarget ? (
+                                <p className="whitespace-nowrap text-[13px] font-bold text-slate-600">
+                                  <span className="font-bold text-ink">{r.achieved}</span>/{r.target}
+                                  <span className={`ml-1.5 font-bold ${r.pct >= 100 ? 'text-emerald-600' : 'text-brand'}`}>{r.pct}%</span>
+                                </p>
+                              ) : (
+                                <p className="whitespace-nowrap text-[11px] font-medium text-slate-400">No target</p>
+                              )}
+                            </div>
+                            {r.hasTarget && (
+                              <div className="mt-1 flex items-center gap-2">
+                                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                  <div
+                                    className="h-1.5 rounded-full transition-all duration-500"
+                                    style={{ width: `${r.pct}%`, backgroundColor: r.pct >= 100 ? '#10B981' : '#1765E8' }}
+                                  />
+                                </div>
+                                <span className="whitespace-nowrap text-[11px] font-bold tabular-nums text-slate-500">
+                                  {remaining === 0 ? 'Done' : daysLeft > 0 ? `${perDay}/day · ${perWeek}/wk` : `${remaining} left`}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </CardBody>
+            </Card>
+          )}
+
+          {isSales && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Target size={17} className="text-brand" />
+                    <h3 className="font-semibold text-ink">Monthly Target</h3>
+                  </div>
+                  <button
+                    onClick={() => { setEditingTarget(true); setTargetInput(myTarget?.target_amount || ''); }}
+                    className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand transition hover:bg-brand/10"
+                  >
+                    <Edit3 size={13} /> {myTarget ? 'Edit' : 'Set'}
+                  </button>
+                </div>
+              </CardHeader>
+              <CardBody>
+                {myTarget ? (
+                  <div>
+                    <div className="mb-2 flex items-end justify-between">
+                      <div>
+                        <p className="text-xs text-slate-400">Nominations</p>
+                        <p className="text-3xl font-bold text-ink">
+                          {totalNominations}
+                          <span className="text-sm font-normal text-slate-400"> / {myTarget.target_amount}</span>
+                        </p>
+                      </div>
+                      <p className="text-lg font-bold text-brand">
+                        {Math.min(100, Math.round((totalNominations / myTarget.target_amount) * 100))}%
+                      </p>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-2.5 rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.min(100, (totalNominations / myTarget.target_amount) * 100)}%`,
+                          backgroundColor: totalNominations >= myTarget.target_amount ? '#10B981' : '#1765E8',
+                        }}
+                      />
+                    </div>
+                    <p className="mt-2 text-xs text-slate-400">
+                      {totalNominations >= myTarget.target_amount
+                        ? 'Target achieved — well done.'
+                        : `${myTarget.target_amount - totalNominations} more nominations to reach your target.`}
+                    </p>
+                    {daysLeft > 0 && (
+                      <p className="mt-1 text-xs text-slate-400">
+                        {Math.ceil(Math.max(0, myTarget.target_amount - totalNominations) / daysLeft)}/day needed · {daysLeft} day{daysLeft === 1 ? '' : 's'} left
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <EmptyState icon={Target} title="No target set" text='Click "Set" to add your monthly target.' />
+                )}
+              </CardBody>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* D. Live performance + review (combined) */}
+      <Card className="overflow-hidden">
+        <div className={`flex flex-col ${isManager ? 'lg:flex-row' : ''}`}>
+          {/* Performer first on mobile (stacked order), right side on desktop */}
+          <div className={`min-w-0 ${isManager ? 'order-1 lg:order-2 lg:w-1/2' : 'w-full'}`}>
+            <PerformerToday
+              data={performerToday}
+              loading={performerLoading}
+              error={performerError}
+              lastUpdatedAt={performerUpdatedAt}
+              isReconnecting={performerReconnecting}
+            />
+          </div>
+
+          {isManager && (
+            <>
+              <div className="order-2 hidden w-px bg-slate-100 lg:block" aria-hidden="true" />
+              <div className="order-2 min-w-0 border-t border-slate-100 lg:order-1 lg:w-1/2 lg:border-t-0 lg:border-r-0">
+                <ReviewNeeded
+                  data={reviewNeeded}
+                  loading={reviewLoading}
+                  error={reviewError}
+                  onReview={(id) => navigate(`/salesperson/${id}`)}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
 
       {/* E. Team performance */}
       {isManager && (
@@ -706,51 +817,42 @@ export default function Dashboard() {
         </Card>
       )}
 
-      {/* Manager-only daily review shortlist */}
-      {isManager && (
-        <ReviewNeeded data={reviewNeeded} onReview={(id) => navigate(`/salesperson/${id}`)} />
-      )}
-
-      {/* Sales: recent enrollments + performer of the day */}
+      {/* Sales: recent enrollments (kept) */}
       {isSales && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-          <Card className="xl:col-span-2">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div>
-                <h3 className="font-semibold text-ink">My Recent Enrollments</h3>
-                <p className="text-xs text-slate-400">Latest nominations and collection status</p>
-              </div>
-              <button onClick={() => navigate('/enrollments')} className="text-xs font-semibold text-brand transition hover:text-brand/80">
-                View All
-              </button>
+        <Card>
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div>
+              <h3 className="font-semibold text-ink">My Recent Enrollments</h3>
+              <p className="text-xs text-slate-400">Latest nominations and collection status</p>
             </div>
-            <CardBody className="p-3">
-              {recent.length ? (
-                <div className="space-y-1">
-                  {recent.slice(0, 5).map((en) => (
-                    <div key={en.id} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition hover:bg-slate-50">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-sm font-bold text-brand">
-                        {en.student_name?.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-ink">{en.student_name}</p>
-                        <p className="truncate text-[11px] text-slate-400">{en.course_name}{en.batch_name ? ` · ${en.batch_name}` : ''}</p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-sm font-semibold text-emerald-600">{fmtINR(en.paid_amount || 0)}</p>
-                        <p className="text-[11px] text-amber-500">{fmtINR(en.pending_amount || 0)} pending</p>
-                      </div>
+            <button onClick={() => navigate('/enrollments')} className="text-xs font-semibold text-brand transition hover:text-brand/80">
+              View All
+            </button>
+          </div>
+          <CardBody className="p-3">
+            {recent.length ? (
+              <div className="space-y-1">
+                {recent.slice(0, 5).map((en) => (
+                  <div key={en.id} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition hover:bg-slate-50">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-sm font-bold text-brand">
+                      {en.student_name?.charAt(0).toUpperCase()}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState icon={Users} title="No enrollments yet" text="Your nominations will appear here." />
-              )}
-            </CardBody>
-          </Card>
-
-          <PerformerToday data={performerToday} />
-        </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-ink">{en.student_name}</p>
+                      <p className="truncate text-[11px] text-slate-400">{en.course_name}{en.batch_name ? ` · ${en.batch_name}` : ''}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-sm font-semibold text-emerald-600">{fmtINR(en.paid_amount || 0)}</p>
+                      <p className="text-[11px] text-amber-500">{fmtINR(en.pending_amount || 0)} pending</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState icon={Users} title="No enrollments yet" text="Your nominations will appear here." />
+            )}
+          </CardBody>
+        </Card>
       )}
 
       <Modal open={showPending} onClose={() => setShowPending(false)} title={`Pending Collections · ${currentMonthLabel}`} size="xl">
