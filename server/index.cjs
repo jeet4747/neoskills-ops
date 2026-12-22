@@ -3222,6 +3222,36 @@ app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
       balance: Number(r.balance_amount) || 0,
       status: r.status || '',
     }));
+    // When there is no activity today, surface the most recent active
+    // counsellor so the card is never empty. Today's totals/rows stay truthful.
+    let lastActivity = null;
+    if (!rows.length) {
+      const lastRes = await query(`
+        SELECT name, activity_type, at FROM (
+          SELECT u.name, 'nomination' AS activity_type, e.created_at AS at
+          FROM enrollments e
+          JOIN users u ON u.id = e.sales_user_id
+          WHERE u.role = 'sales' AND u.status = 'active' AND u.removed_at IS NULL
+          UNION ALL
+          SELECT u.name, 'payment' AS activity_type, p.created_at AS at
+          FROM payments p
+          JOIN users u ON u.id = p.sales_user_id
+          WHERE u.role = 'sales' AND u.status = 'active' AND u.removed_at IS NULL
+        ) latest
+        ORDER BY at DESC
+        LIMIT 1
+      `);
+      if (lastRes.rows.length) {
+        const last = lastRes.rows[0];
+        lastActivity = {
+          name: String(last.name || '').trim(),
+          activity_type: last.activity_type,
+          at: last.at,
+          date: new Date(new Date(last.at).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        };
+      }
+    }
+
     res.json({
       date: day,
       total_nominations: nominations_feed.length,
@@ -3231,6 +3261,7 @@ app.get('/api/dashboard/performer-today', auth(), async (req, res) => {
       total_pending_amount: rows.reduce((s, r) => s + r.pending_amount, 0),
       total_calls: rows.reduce((s, r) => s + r.calls, 0),
       active_counsellors: rows.filter((r) => r.nominations > 0 || r.payments_added > 0 || r.calls > 0).length,
+      last_activity: lastActivity,
       rows,
       nominations_feed,
     });

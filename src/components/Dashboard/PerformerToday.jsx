@@ -51,6 +51,7 @@ export default function PerformerToday({ data, loading, error, lastUpdatedAt, is
   const day = shortDate(data?.date);
   const hasWinner = rows.some((r) => (Number(r.nominations) || 0) > 0 || (Number(r.payments_added) || 0) > 0 || (Number(r.calls) || 0) > 0);
   const leader = hasWinner ? rows[0] : null;
+  const lastActivity = !leader ? data?.last_activity : null;
 
   const leaderReason = (r) => {
     const parts = [];
@@ -126,6 +127,21 @@ export default function PerformerToday({ data, loading, error, lastUpdatedAt, is
                   <div className="rounded-lg bg-white/15 px-2 py-1.5 backdrop-blur-sm">
                     <p className="text-[9px] font-semibold uppercase tracking-wider text-white/75">Calls</p>
                     <p className="text-base font-bold leading-tight">{Number(leader.calls) || 0}</p>
+                  </div>
+                </div>
+              </div>
+            ) : lastActivity?.name ? (
+              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-sm">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">No activity today · last active</p>
+                <div className="mt-2 flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-base font-bold text-slate-600">
+                    {lastActivity.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-lg font-bold leading-tight text-ink">{lastActivity.name}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Last {lastActivity.activity_type === 'nomination' ? 'nomination' : 'payment'} · {shortDate(lastActivity.date)} · {timeLabel(lastActivity.at)}
+                    </p>
                   </div>
                 </div>
               </div>
