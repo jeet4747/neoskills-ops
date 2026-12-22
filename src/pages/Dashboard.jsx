@@ -505,37 +505,7 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* C. Live performance + review (combined) */}
-      <Card className="overflow-hidden">
-        <div className={`flex flex-col ${isManager ? 'lg:flex-row' : ''}`}>
-          {/* Performer first on mobile (stacked order), right side on desktop */}
-          <div className={`min-w-0 ${isManager ? 'order-1 lg:order-2 lg:w-1/2' : 'w-full'}`}>
-            <PerformerToday
-              data={performerToday}
-              loading={performerLoading}
-              error={performerError}
-              lastUpdatedAt={performerUpdatedAt}
-              isReconnecting={performerReconnecting}
-            />
-          </div>
-
-          {isManager && (
-            <>
-              <div className="order-2 hidden w-px bg-slate-100 lg:block" aria-hidden="true" />
-              <div className="order-2 min-w-0 border-t border-slate-100 lg:order-1 lg:w-1/2 lg:border-t-0 lg:border-r-0">
-                <ReviewNeeded
-                  data={reviewNeeded}
-                  loading={reviewLoading}
-                  error={reviewError}
-                  onReview={(id) => navigate(`/salesperson/${id}`)}
-                />
-              </div>
-            </>
-          )}
-        </div>
-      </Card>
-
-      {/* D. Team targets (moved below, full width) + sales monthly target */}
+      {/* C. Team targets (full width) */}
       {(isSales || ((targets.length > 0 || team.length > 0) && isManager)) && (
         <div className={`grid grid-cols-1 gap-5 ${isSales && (targets.length > 0 || team.length > 0) ? 'xl:grid-cols-3' : ''}`}>
           {(targets.length > 0 || team.length > 0) && (
@@ -711,6 +681,36 @@ export default function Dashboard() {
           )}
         </div>
       )}
+
+      {/* D. Live performance + review (combined) */}
+      <Card className="overflow-hidden">
+        <div className={`flex flex-col ${isManager ? 'lg:flex-row' : ''}`}>
+          {/* Performer first on mobile (stacked order), right side on desktop */}
+          <div className={`min-w-0 ${isManager ? 'order-1 lg:order-2 lg:w-1/2' : 'w-full'}`}>
+            <PerformerToday
+              data={performerToday}
+              loading={performerLoading}
+              error={performerError}
+              lastUpdatedAt={performerUpdatedAt}
+              isReconnecting={performerReconnecting}
+            />
+          </div>
+
+          {isManager && (
+            <>
+              <div className="order-2 hidden w-px bg-slate-100 lg:block" aria-hidden="true" />
+              <div className="order-2 min-w-0 border-t border-slate-100 lg:order-1 lg:w-1/2 lg:border-t-0 lg:border-r-0">
+                <ReviewNeeded
+                  data={reviewNeeded}
+                  loading={reviewLoading}
+                  error={reviewError}
+                  onReview={(id) => navigate(`/salesperson/${id}`)}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
 
       {/* E. Team performance */}
       {isManager && (
