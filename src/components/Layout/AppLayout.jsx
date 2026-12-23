@@ -11,7 +11,7 @@ import DiwaliWishes from '../festive/DiwaliWishes';
 import DiwaliEntryCelebration from '../festive/DiwaliEntryCelebration';
 import ChangePasswordModal from '../ChangePasswordModal';
 import { useAuth } from '../../context/AuthContext';
-import { isDiwaliPeriod, diwaliSeenKey, MOTIVATION_SESSION_KEY, DIWALI_CELEBRATED_KEY } from '../../utils/festive';
+import { isDiwaliPeriod, diwaliSeenKey, MOTIVATION_SESSION_KEY, DIWALI_CELEBRATED_KEY, isChristmasPeriod } from '../../utils/festive';
 
 function roleLabel(role) {
   if (role === 'sales') return 'Counsellor';
@@ -29,6 +29,13 @@ export default function AppLayout() {
   const profileRef = useRef(null);
   const { user, logout } = useAuth();
   const festive = isDiwaliPeriod();
+  const [christmas, setChristmas] = useState(() => isChristmasPeriod());
+
+  useEffect(() => {
+    const checkChristmasWindow = () => setChristmas(isChristmasPeriod());
+    const timer = window.setInterval(checkChristmasWindow, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     function onDocClick(e) {
@@ -89,7 +96,7 @@ export default function AppLayout() {
             <Menu size={20} className="text-gray-600" />
           </button>
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 bg-primary-500 rounded-lg flex items-center justify-center lg:hidden">
+            <div className={`relative w-7 h-7 bg-primary-500 rounded-lg flex items-center justify-center lg:hidden ${christmas ? 'christmas-logo-sticker' : ''}`}>
               <Trophy size={14} className="text-white" />
             </div>
             <div className="hidden sm:flex items-center gap-2 text-sm">

@@ -7,6 +7,24 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import ChangePasswordModal from '../ChangePasswordModal';
+import { isChristmasPeriod } from '../../utils/festive';
+
+function ChristmasSidebarTree() {
+  return (
+    <svg className="christmas-sidebar-tree" viewBox="0 0 72 84" aria-hidden="true">
+      <path d="M31 66h10v13H31z" fill="#81502f" />
+      <path d="m36 5-15 25h8L15 46h11L10 66h52L46 46h11L43 30h8z" fill="#137a4a" stroke="#5ec98c" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="m36 6-12 21h7L18 45h10L14 62h21z" fill="#6ce0a0" opacity=".28" />
+      <path d="m36 0 3 8 9 1-7 6 2 9-7-5-7 5 2-9-7-6 9-1z" fill="#ffd76a" stroke="#fff0b0" strokeWidth="1" />
+      <path className="christmas-tree-light tree-light-a" d="M27 33h1v1h-1z" fill="#ff6f7e" />
+      <circle className="christmas-tree-light tree-light-b" cx="42" cy="40" r="2.2" fill="#ffd45f" />
+      <circle className="christmas-tree-light tree-light-c" cx="29" cy="49" r="2.2" fill="#82d3ff" />
+      <circle className="christmas-tree-light tree-light-d" cx="45" cy="55" r="2.2" fill="#ff719a" />
+      <circle className="christmas-tree-light tree-light-e" cx="34" cy="61" r="2.2" fill="#ffd45f" />
+      <path d="M18 46q17 8 36 0M13 64q22 8 46 0" fill="none" stroke="#f4d78b" strokeWidth="1.4" opacity=".9" />
+    </svg>
+  );
+}
 
 export default function Sidebar({ open, onClose }) {
   const { user, logout } = useAuth();
@@ -65,12 +83,15 @@ export default function Sidebar({ open, onClose }) {
         <div className="flex items-center justify-between px-5 py-5 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-brand rounded-xl flex items-center justify-center">
+              <div className={`relative w-8 h-8 bg-brand rounded-xl flex items-center justify-center ${isChristmasPeriod() ? 'christmas-logo-sticker' : ''}`}>
                 <Trophy size={18} className="text-white" />
               </div>
-              <div>
-                <h1 className="text-lg font-bold text-white">NeoOps</h1>
-                <p className="text-[10px] text-white/60 tracking-wider uppercase">Sales Command</p>
+              <div className="flex items-center gap-1.5">
+                <div>
+                  <h1 className="text-lg font-bold leading-5 text-white">NeoOps</h1>
+                  <p className="text-[10px] text-white/60 tracking-wider uppercase">Sales Command</p>
+                </div>
+                {isChristmasPeriod() && <ChristmasSidebarTree />}
               </div>
             </div>
           </div>

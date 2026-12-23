@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import DiwaliLights from '../components/festive/DiwaliLights';
 import DiwaliDecor from '../components/festive/DiwaliDecor';
-import { isDiwaliPeriod } from '../utils/festive';
+import { isDiwaliPeriod, isChristmasPeriod } from '../utils/festive';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -13,6 +13,7 @@ export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const festive = isDiwaliPeriod();
+  const christmas = isChristmasPeriod();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -38,11 +39,13 @@ export default function Login() {
           <div className="absolute bottom-20 right-20 w-96 h-96 bg-accent-500 rounded-full blur-3xl" />
         </div>
         <div className="relative z-10 text-center max-w-md">
-          <img
-            src="/icons/icon-192.png"
-            alt="NeoOps"
-            className={`w-20 h-20 rounded-2xl mx-auto mb-6 shadow-xl ${festive ? 'ring-1 ring-amber-300/50' : ''}`}
-          />
+          <div className={`christmas-login-logo relative mx-auto mb-6 w-fit ${christmas ? 'christmas-login-logo-active christmas-logo-sticker' : ''}`}>
+            <img
+              src="/icons/icon-192.png"
+              alt="NeoOps"
+              className={`block w-20 h-20 rounded-2xl shadow-xl ${festive ? 'ring-1 ring-amber-300/50' : ''}`}
+            />
+          </div>
           {festive && (
             <span className="inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-amber-300/10 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-amber-200">
               🪔 15 Days of Light
@@ -57,7 +60,9 @@ export default function Login() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-sm">
           <div className="lg:hidden text-center mb-8">
-            <img src="/icons/icon-192.png" alt="NeoOps" className="w-14 h-14 rounded-2xl mx-auto mb-3 shadow-sm" />
+            <div className={`christmas-login-logo relative mx-auto mb-3 w-fit ${christmas ? 'christmas-login-logo-active christmas-logo-sticker' : ''}`}>
+              <img src="/icons/icon-192.png" alt="NeoOps" className="block w-14 h-14 rounded-2xl shadow-sm" />
+            </div>
             <h1 className="text-xl font-bold text-primary-600">NeoOps</h1>
             <p className="text-sm text-gray-400">Sales Command Center</p>
           </div>

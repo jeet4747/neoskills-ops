@@ -15,3 +15,12 @@ export function isDiwaliPeriod(now = new Date()) {
 export function diwaliSeenKey(userId) {
   return `ns_diwali_${DIWALI_YEAR}_${userId ?? 'guest'}`;
 }
+
+// Christmas 2026 ends at midnight starting Dec 26 in the app's India timezone.
+export const CHRISTMAS_START = new Date('2026-12-23T00:00:00+05:30');
+export const CHRISTMAS_END = new Date('2026-12-26T00:00:00+05:30'); // exclusive
+
+export function isChristmasPeriod(now = new Date()) {
+  const time = now.getTime();
+  return time >= CHRISTMAS_START.getTime() && time < CHRISTMAS_END.getTime();
+}

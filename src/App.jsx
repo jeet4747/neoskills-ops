@@ -24,6 +24,7 @@ import GSTInvoices from './pages/GSTInvoices';
 import GSTSettings from './pages/GSTSettings';
 import CertificateGenerator from './pages/CertificateGenerator';
 import AppLayout from './components/Layout/AppLayout';
+import ChristmasSeason from './components/festive/ChristmasSeason';
 
 function ProtectedRoute({ children, roles, ids, allowReadOnly = true }) {
   const { user, loading } = useAuth();
@@ -55,6 +56,8 @@ function PublicRoute({ children }) {
 
 export default function App() {
   return (
+    <>
+    <ChristmasSeason />
     <Routes>
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
@@ -169,5 +172,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

@@ -5,12 +5,12 @@ const { spawn } = require('child_process');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const isWin = process.platform === 'win32';
-const viteBin = path.join(root, 'node_modules', '.bin', isWin ? 'vite.cmd' : 'vite');
+const viteCli = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const children = [
   { name: 'api', child: spawn(process.execPath, ['server/index.cjs'], { cwd: root, stdio: 'inherit' }) },
-  { name: 'web', child: spawn(viteBin, [], { cwd: root, stdio: 'inherit' }) },
+  // Launch Vite through Node so Windows paths containing spaces work too.
+  { name: 'web', child: spawn(process.execPath, [viteCli], { cwd: root, stdio: 'inherit' }) },
 ];
 
 let shuttingDown = false;
