@@ -7,7 +7,10 @@ const BRAND = {
   ...getBrand('neoskills'),
   tagline: 'NeoOps — Sales Command Center',
 };
-const LOGO_PATH = path.join(__dirname, '../public/logo/nsl-logo-cropped.png');
+const LOGO_PATHS = {
+  neoskills: path.join(__dirname, '../public/logo/nsl-logo-cropped.png'),
+  careervue: path.join(__dirname, '../public/logo/careervu-logo-cropped.png'),
+};
 const STAMP_PATH = path.join(__dirname, 'assets/stamp.png');
 const FONT_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans.ttf');
 const FONT_BOLD_PATH = path.join(__dirname, 'assets/fonts/DejaVuSans-Bold.ttf');
@@ -71,8 +74,9 @@ function generateReceipt(data) {
   doc.rect(margin + 90, y + 12, 150, 20).fill('#ffffff').strokeColor(borderGray).lineWidth(1).stroke();
   doc.fillColor(midGray).font('DejaVu').fontSize(7).text('ORIGINAL FOR RECIPIENT', margin + 92, y + 16, { width: 146, align: 'center' });
 
-  if (fs.existsSync(LOGO_PATH)) {
-    doc.image(LOGO_PATH, margin, y + 38, { fit: [115, 42], align: 'left' });
+  const logoPath = LOGO_PATHS[data.company] || LOGO_PATHS.neoskills;
+  if (fs.existsSync(logoPath)) {
+    doc.image(logoPath, margin, y + 38, { fit: [115, 42], align: 'left' });
   }
 
   const brandX = margin + 120;

@@ -1,6 +1,18 @@
 const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
 
+export const CERTIFICATE_BRANDS = [
+  { key: 'neoskills', name: 'NeoSkills', logo: '/logo/nsl-logo-cropped.png', logoBox: { x: 593, y: 40, width: 350, height: 186 } },
+  { key: 'careervue', name: 'CareerVUE', logo: '/logo/careervu-logo-cropped.png', logoBox: { x: 528, y: 82, width: 480, height: 102 } },
+];
+
+export function certificateBrand(key) {
+  return CERTIFICATE_BRANDS.find((brand) => brand.key === key) || CERTIFICATE_BRANDS[0];
+}
+
 export function buildCertificateSvg(data = {}) {
+  const brand = certificateBrand(data.company);
+  const logoBox = data.logoBox || brand.logoBox;
+  const logo = data.logo || brand.logo;
   const name = escapeXml(String(data.candidate || '').toUpperCase());
   const course = escapeXml(String(data.course || '').toUpperCase());
   const start = escapeXml(data.startLabel || '');
@@ -25,7 +37,7 @@ export function buildCertificateSvg(data = {}) {
   <path d="M22 826v176h294C201 973 103 918 22 826ZM1514 800v202h-322c125-29 232-94 322-202Z" fill="#081d3e"/><path d="M22 808 316 1002h37L22 833Zm1492-32-356 226h36l320-202Z" fill="url(#gold)"/>
   <path d="M1322 22h112v480l-56-45-56 45Z" fill="url(#navy)" stroke="#d6a53b" stroke-width="5"/><path d="M1331 22v428m94-428v428" stroke="#e2b642" stroke-width="5"/>
   <g fill="none" stroke="#d8c69f" opacity=".45"><path d="M1000 24q250 170 514 118"/><path d="M1024 24q236 152 490 105"/><path d="M1050 24q220 136 464 91"/><path d="M22 852q124 84 282 140"/><path d="M22 875q112 78 244 117"/><path d="M22 898q96 66 209 94"/></g>
-  <image href="/logo/nsl-logo-cropped.png" x="593" y="40" width="350" height="186" preserveAspectRatio="xMidYMid meet"/>
+  <image href="${logo}" x="${logoBox.x}" y="${logoBox.y}" width="${logoBox.width}" height="${logoBox.height}" preserveAspectRatio="xMidYMid meet"/>
   <text x="755" y="334" text-anchor="middle" fill="#091c3d" font-family="Georgia, 'Times New Roman', serif" font-size="124" font-weight="700" letter-spacing="5">CERTIFICATE</text>
   <path d="M357 359H1179l-22 31 22 31H357l22-31Z" fill="url(#gold)"/><text x="768" y="407" text-anchor="middle" fill="#101a2b" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="43" letter-spacing="13">OF COMPLETION</text>
   <path d="M548 454h194m52 0h194" stroke="#a5782a" stroke-width="1.5"/><path d="m768 442 12 12-12 12-12-12Z" fill="url(#gold)" stroke="#a5782a"/>
