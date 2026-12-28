@@ -59,6 +59,7 @@ export default function Enrollments() {
     training_fee: '', exam_fee: '',
     training_month: istMonth(),
     support_included: false,
+    is_advance: false,
     payment_account: '', payment_mode: 'upi',
     payment_received: '', transaction_id: '',
     payment_date: istDate(),
@@ -186,6 +187,7 @@ export default function Enrollments() {
         total_amount: total,
         training_month: form.training_month || null,
         support_included: form.support_included,
+        is_advance: form.is_advance,
         telecrm_link: form.telecrm_link.trim(),
         amount_paid: received,
         payment_mode: isCash ? 'cash' : form.payment_mode,
@@ -213,7 +215,7 @@ export default function Enrollments() {
       candidate_name: '', email: '', phone: '', telecrm_link: '',
       category: 'Training', course_name: '',
       training_fee: '', exam_fee: '', training_month: istMonth(),
-      support_included: false,
+      support_included: false, is_advance: false,
       payment_account: '', payment_mode: 'upi',
       payment_received: '', transaction_id: '',
       payment_date: istDate(),
@@ -236,6 +238,7 @@ export default function Enrollments() {
       exam_fee: enrollment.exam_fee || '',
       training_month: enrollment.training_month || '',
       support_included: !!enrollment.support_included,
+      is_advance: !!enrollment.is_advance,
       source: enrollment.source || 'Website',
       batch_name: enrollment.batch_name || '',
       deal_type: enrollment.deal_type || 'bundle',
@@ -315,7 +318,10 @@ export default function Enrollments() {
   const columns = [
     { key: 'student_name', label: 'Candidate', render: (r) => (
       <div>
-        <p className="font-medium text-gray-900">{r.student_name}</p>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <p className="font-medium text-gray-900">{r.student_name}</p>
+          {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+        </div>
         <p className="text-xs text-gray-400">{r.student_phone || r.student_email || ''}</p>
         <div className="flex items-center gap-1.5 mt-2">
           {!readOnly && (
@@ -504,9 +510,9 @@ export default function Enrollments() {
 
   function exportCSV() {
     if (!enrollments.length) { toast.info('No data to export'); return; }
-    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Status,Date\n';
+    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Advance,Status,Date\n';
     const rows = enrollments.map((r) =>
-      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
+      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.is_advance ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -606,7 +612,10 @@ export default function Enrollments() {
                           {(r.student_name || '?').charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{r.student_name}</p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-semibold text-gray-900 truncate">{r.student_name}</p>
+                            {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+                          </div>
                           <p className="text-[11px] text-gray-400">{r.student_phone || r.student_email || ''}</p>
                         </div>
                       </div>
@@ -778,6 +787,16 @@ export default function Enrollments() {
                     {form.support_included && <Check size={12} className="text-white" />}
                   </span>
                   {form.support_included ? 'Included' : 'Not Included'}
+                </button>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">Advance</label>
+                <button type="button" onClick={() => setForm({ ...form, is_advance: !form.is_advance })}
+                  className={`w-full h-10 rounded-xl border flex items-center justify-center gap-2 text-sm font-medium transition-colors ${form.is_advance ? 'bg-violet-50 border-violet-200 text-violet-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
+                  <span className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${form.is_advance ? 'bg-violet-600 border-violet-600' : 'border-gray-300'}`}>
+                    {form.is_advance && <Check size={12} className="text-white" />}
+                  </span>
+                  {form.is_advance ? 'Advance Enrollment' : 'Regular'}
                 </button>
               </div>
             </div>
@@ -967,6 +986,16 @@ export default function Enrollments() {
                       {editForm.support_included && <Check size={12} className="text-white" />}
                     </span>
                     {editForm.support_included ? 'Included' : 'Not Included'}
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Advance</label>
+                  <button type="button" onClick={() => setEditForm({ ...editForm, is_advance: !editForm.is_advance })}
+                    className={`w-full h-10 rounded-xl border flex items-center justify-center gap-2 text-sm font-medium transition-colors ${editForm.is_advance ? 'bg-violet-50 border-violet-200 text-violet-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
+                    <span className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${editForm.is_advance ? 'bg-violet-600 border-violet-600' : 'border-gray-300'}`}>
+                      {editForm.is_advance && <Check size={12} className="text-white" />}
+                    </span>
+                    {editForm.is_advance ? 'Advance Enrollment' : 'Regular'}
                   </button>
                 </div>
               </div>
