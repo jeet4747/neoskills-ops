@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Plus, Search, Download, GraduationCap, Upload, FileText, Check, Pencil, Banknote, FileDown, X, Trash2, Clock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Search, Download, GraduationCap, Upload, FileText, Check, Pencil, Banknote, FileDown, X, Trash2, Clock, RotateCcw } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -28,6 +29,7 @@ const CATEGORY_DEAL_MAP = {
 };
 
 export default function Enrollments() {
+  const navigate = useNavigate();
   const { user, readOnly } = useAuth();
   const toast = useToast();
   const isOps = user && (user.role === 'admin' || user.role === 'manager' || user.role === 'ops');
@@ -82,6 +84,7 @@ export default function Enrollments() {
 
   const [bankEdit, setBankEdit] = useState(null);
   const [savingBank, setSavingBank] = useState(false);
+  const [refundingId, setRefundingId] = useState(null);
 
   const [requestingDeletion, setRequestingDeletion] = useState(null);
   const [requestReason, setRequestReason] = useState('');
@@ -316,14 +319,18 @@ export default function Enrollments() {
   }
 
   const columns = [
-    { key: 'student_name', label: 'Candidate', render: (r) => (
-      <div>
+    { key: 'student_name', label: 'Candidate', render: (r) => {
+      const rawPhone = r.student_phone ? String(r.student_phone).trim() : '';
+      const phone = /^https?:\/\//i.test(rawPhone) ? '' : rawPhone;
+      const contact = phone || r.student_email || '';
+      return (
+      <div className="max-w-[220px]">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <p className="font-medium text-gray-900">{r.student_name}</p>
+          <p className="font-medium text-gray-900 truncate max-w-[160px]" title={r.student_name}>{r.student_name}</p>
           {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
           {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
         </div>
-        <p className="text-xs text-gray-400">{r.student_phone || r.student_email || ''}</p>
+        <p className="text-xs text-gray-400 truncate" title={contact}>{contact}</p>
         <div className="flex items-center gap-1.5 mt-2">
           {!readOnly && (
             <>
@@ -340,6 +347,13 @@ export default function Enrollments() {
                 </button>
               )}
             </>
+          )}
+          {isOps && (
+            <button onClick={(ev) => { ev.stopPropagation(); handleRefundToggle(r); }} disabled={refundingId === r.id}
+              className={`p-1.5 rounded-lg transition-colors disabled:opacity-50 ${r.is_refunded ? 'text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}
+              title={r.is_refunded ? 'Undo refund' : 'Mark as refunded'}>
+              <RotateCcw size={14} />
+            </button>
           )}
           {isOps && (
             <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}
@@ -364,7 +378,8 @@ export default function Enrollments() {
           )}
         </div>
       </div>
-    )},
+      );
+    }},
     { key: 'category', label: 'Category', render: (r) => r.category || <span className="capitalize">{r.deal_type}</span> },
     { key: 'salesperson_name', label: 'Sales POC', render: (r) => (
       <span className="inline-flex items-center gap-1.5">
@@ -438,6 +453,23 @@ export default function Enrollments() {
       toast.success('Receipt downloaded');
     } catch (e) {
       toast.error(e.message);
+    }
+  }
+
+  async function handleRefundToggle(r) {
+    const next = !r.is_refunded;
+    if (!window.confirm(next
+      ? `Mark refund for ${r.student_name}? Net collected will become ₹0 and the linked tax invoice will be marked REFUNDED.`
+      : `Remove the refund mark for ${r.student_name}? Net collected and invoice status will be restored.`)) return;
+    try {
+      setRefundingId(r.id);
+      await api.enrollments.refund(r.id, next);
+      toast.success(next ? 'Marked as refunded' : 'Refund mark removed');
+      await load();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setRefundingId(null);
     }
   }
 
@@ -604,13 +636,13 @@ export default function Enrollments() {
             <>
               {/* Desktop table */}
               <div className="hidden lg:block">
-                <Table columns={columns} data={filteredEnrollments} />
+                <Table columns={columns} data={filteredEnrollments} onRowClick={(r) => navigate(`/enrollments/${r.id}`)} />
               </div>
 
               {/* Mobile cards */}
               <div className="lg:hidden divide-y divide-gray-50">
                 {filteredEnrollments.map((r) => (
-                  <div key={r.id} className="p-4 space-y-2.5">
+                  <div key={r.id} onClick={() => navigate(`/enrollments/${r.id}`)} className="p-4 space-y-2.5 cursor-pointer">
                     {/* Row 1: Name + Status */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -623,7 +655,7 @@ export default function Enrollments() {
                             {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
                             {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
                           </div>
-                          <p className="text-[11px] text-gray-400">{r.student_phone || r.student_email || ''}</p>
+                          <p className="text-[11px] text-gray-400 truncate">{/^https?:\/\//i.test(String(r.student_phone || '')) ? (r.student_email || '') : (r.student_phone || r.student_email || '')}</p>
                         </div>
                       </div>
                       {r.is_refunded ? (
@@ -682,6 +714,13 @@ export default function Enrollments() {
                             </button>
                           )}
                         </>
+                      )}
+                      {isOps && (
+                        <button onClick={(ev) => { ev.stopPropagation(); handleRefundToggle(r); }} disabled={refundingId === r.id}
+                          className={`p-1.5 rounded-lg transition-colors disabled:opacity-50 ${r.is_refunded ? 'text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}
+                          title={r.is_refunded ? 'Undo refund' : 'Mark as refunded'}>
+                          <RotateCcw size={14} />
+                        </button>
                       )}
                       {isOps && (
                         <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}
