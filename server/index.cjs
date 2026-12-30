@@ -667,15 +667,15 @@ app.post('/api/students', auth(), async (req, res) => {
 
 app.post('/api/enrollments', auth(), async (req, res) => {
   try {
-    const { student_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, source, batch_name, support_included, telecrm_link } = req.body;
+    const { student_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, source, batch_name, support_included, telecrm_link, is_advance } = req.body;
     if (!student_id || !course_name || !total_amount)
       return res.status(400).json({ error: 'student_id, course_name, total_amount required' });
     if (!telecrm_link || !String(telecrm_link).trim())
       return res.status(400).json({ error: 'TeleCRM link is required' });
     const result = await query(
-      `INSERT INTO enrollments (student_id, sales_user_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, support_included, source, batch_name, telecrm_link)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-      [student_id, req.user.id, course_name, deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null]
+      `INSERT INTO enrollments (student_id, sales_user_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, support_included, source, batch_name, telecrm_link, is_advance)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+      [student_id, req.user.id, course_name, deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null, !!is_advance]
     );
     res.status(201).json(result.rows[0]);
   } catch (e) {
@@ -686,7 +686,7 @@ app.post('/api/enrollments', auth(), async (req, res) => {
 app.post('/api/enrollments/combined', auth(), async (req, res) => {
   try {
     const { student_name, student_email, student_phone, course_name, category, deal_type,
-            training_fee, exam_fee, total_amount, training_month, support_included, source, batch_name, telecrm_link,
+            training_fee, exam_fee, total_amount, training_month, support_included, source, batch_name, telecrm_link, is_advance,
             amount_paid, payment_mode, payment_date, bank_account_id, transaction_id } = req.body;
 
     if (!student_name || !course_name)
@@ -737,9 +737,9 @@ app.post('/api/enrollments/combined', auth(), async (req, res) => {
       }
 
       const enroll = await client.query(
-        `INSERT INTO enrollments (student_id, sales_user_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, support_included, source, batch_name, telecrm_link, training_month)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
-        [student.id, req.user.id, String(course_name).trim(), deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null, training_month || null]
+        `INSERT INTO enrollments (student_id, sales_user_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, support_included, source, batch_name, telecrm_link, training_month, is_advance)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+        [student.id, req.user.id, String(course_name).trim(), deal_type || 'bundle', category, training_fee || 0, exam_fee || 0, total_amount, !!support_included, source, batch_name, telecrm_link || null, training_month || null, !!is_advance]
       );
       const enrollment = enroll.rows[0];
 
@@ -938,7 +938,7 @@ app.put('/api/enrollments/:id', auth(), async (req, res) => {
     if (!isManager && enroll.sales_user_id !== req.user.id)
       return res.status(403).json({ error: 'You can only edit your own enrollments' });
 
-    const { student_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, training_month, support_included, source, batch_name, telecrm_link, sales_user_id } = req.body;
+    const { student_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, training_month, support_included, source, batch_name, telecrm_link, sales_user_id, is_advance } = req.body;
 
     // POC reassignment (full enrollment shift) is restricted to admins
     let salesUserId = enroll.sales_user_id;
@@ -956,8 +956,8 @@ app.put('/api/enrollments/:id', auth(), async (req, res) => {
       `UPDATE enrollments SET
          course_name = $1, deal_type = $2, category = $3,
          training_fee = $4, exam_fee = $5, total_amount = $6,
-         support_included = $7, source = $8, batch_name = $9, telecrm_link = $10, training_month = $11, sales_user_id = $12
-       WHERE id = $13 RETURNING *`,
+         support_included = $7, source = $8, batch_name = $9, telecrm_link = $10, training_month = $11, sales_user_id = $12, is_advance = $13
+       WHERE id = $14 RETURNING *`,
       [
         course_name || enroll.course_name,
         deal_type || enroll.deal_type,
@@ -971,6 +971,7 @@ app.put('/api/enrollments/:id', auth(), async (req, res) => {
         telecrm_link !== undefined ? telecrm_link : enroll.telecrm_link,
         training_month !== undefined ? training_month : enroll.training_month,
         salesUserId,
+        is_advance !== undefined ? !!is_advance : enroll.is_advance,
         req.params.id,
       ]
     );
@@ -5558,6 +5559,7 @@ async function init() {
       await query(`ALTER TABLE enrollments ADD CONSTRAINT enrollments_status_check CHECK (status IN ('active', 'completed', 'waiting_approval'))`);
       await query(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_urls JSONB`);
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS telecrm_link TEXT`);
+      await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS is_advance BOOLEAN DEFAULT false`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS can_create_batches BOOLEAN DEFAULT false`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS joined_date DATE`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ`);

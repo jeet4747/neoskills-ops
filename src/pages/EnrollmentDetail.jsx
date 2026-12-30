@@ -227,6 +227,11 @@ export default function EnrollmentDetail() {
                   {downloading ? 'Generating…' : 'Download Receipt'}
                 </button>
               )}
+              {enrollment.is_advance && (
+                <span className="inline-flex rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">
+                  Advance
+                </span>
+              )}
               <Badge status={Number(totalPending) > 0 ? 'active' : 'completed'} />
             </div>
           </div>
