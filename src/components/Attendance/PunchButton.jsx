@@ -56,6 +56,8 @@ export default function PunchButton({ user, onChange }) {
   }
 
   const [punch, setPunch] = useState(null);
+  const [statusLoaded, setStatusLoaded] = useState(false);
+  const [lateLoginChosen, setLateLoginChosen] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -71,7 +73,8 @@ export default function PunchButton({ user, onChange }) {
     let active = true;
     api.attendance.status()
       .then((s) => { if (active) setPunch(s); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (active) setStatusLoaded(true); });
     return () => { active = false; };
   }, []);
 
@@ -95,6 +98,7 @@ export default function PunchButton({ user, onChange }) {
         ...(extra || {}),
       });
       setPunch(s);
+      setLateLoginChosen(action === 'late_login');
       refresh();
     } catch (e) { alert(e.message); }
     finally { setBusy(false); }
@@ -116,6 +120,7 @@ export default function PunchButton({ user, onChange }) {
     try {
       const s = await api.attendance.action({ action: outAction, connected_calls: calls, nominations: noms });
       setPunch(s);
+      setLateLoginChosen(false);
       setShowForm(false);
       setCalls('');
       setNoms('');
@@ -136,13 +141,18 @@ export default function PunchButton({ user, onChange }) {
 
   const status = punch?.status || null;
   const isLate = !!(punch?.late_login);
-  const displayStatus = status === 'punch_in' && isLate ? 'late_login' : status;
+  // The API returns the stored late_login flag for attendance reporting. Do not
+  // turn that historical flag into the dashboard button label on page load;
+  // only show the Late Login state after the user chooses it in this session.
+  const displayStatus = (status === 'late_login' || (status === 'punch_in' && isLate))
+    ? (lateLoginChosen ? 'late_login' : 'punch_in')
+    : status;
   const isOnAbsence = status === 'on_break' || status === 'on_leave';
   const buttonLabel = displayStatus
     ? (isOnAbsence && punch.break_start ? `${STATUS_LABELS[displayStatus]} since ${fmtPunchTime(punch.break_start)}` : STATUS_LABELS[displayStatus])
     : 'Login';
   const buttonIcon = displayStatus
-    ? (displayStatus === 'late_login' ? AlertTriangle : displayStatus === 'on_break' ? Coffee : displayStatus === 'on_leave' ? Plane : displayStatus === 'early_logout' ? DoorOpen : LogOut)
+    ? (displayStatus === 'late_login' ? AlertTriangle : displayStatus === 'punch_in' ? LogIn : displayStatus === 'on_break' ? Coffee : displayStatus === 'on_leave' ? Plane : displayStatus === 'early_logout' ? DoorOpen : LogOut)
     : LogIn;
   const Icon = buttonIcon;
   const actions = (AVAILABLE[status] || []).map((k) => ACTION_SET[k]);
@@ -152,7 +162,7 @@ export default function PunchButton({ user, onChange }) {
     <div className="relative inline-block" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        disabled={busy}
+        disabled={busy || !statusLoaded}
         className={`flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-white text-sm font-semibold rounded-2xl shadow-sm transition-colors disabled:opacity-60 ${STATUS_STYLES[displayStatus] || 'bg-emerald-500 hover:bg-emerald-600'}`}
       >
         <Icon size={16} /> {buttonLabel}

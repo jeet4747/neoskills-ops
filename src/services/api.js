@@ -333,7 +333,7 @@ export const api = {
     removeEnrollment: (sessionId, enrollmentId) => request(`/training-calendar/${sessionId}/enrollments/${enrollmentId}`, { method: 'DELETE' }),
   },
   attendance: {
-    status: (date) => request(`/attendance/status${date ? `?date=${date}` : ''}`),
+    status: (date) => request(`/attendance/status${date ? `?date=${date}` : ''}`, { cache: 'no-store' }),
     punchIn: () => request('/attendance/punch-in', { method: 'POST' }),
     punchOut: (data) => request('/attendance/punch-out', { method: 'POST', body: JSON.stringify(data || {}) }),
     action: (data) => request('/attendance/action', { method: 'POST', body: JSON.stringify(data || {}) }),

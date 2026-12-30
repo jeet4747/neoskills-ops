@@ -3652,6 +3652,9 @@ function hiringOnly(req, res, next) {
 }
 
 app.get('/api/attendance/status', auth(), async (req, res) => {
+  // Attendance status changes during the day and is user-specific. Avoid a
+  // browser or proxy replaying yesterday's Late Login state after refresh.
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   try {
     const { date } = req.query;
     const d = date || istDateStr();
