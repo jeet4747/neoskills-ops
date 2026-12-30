@@ -2282,7 +2282,8 @@ app.get('/api/approvals/pending', auth(['admin', 'manager', 'ops']), async (req,
     const adminHidden = role === 'ops' ? " AND p.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')" : '';
     const result = await query(
       `SELECT p.*, s.name as student_name, s.email as student_email, s.phone as student_phone,
-              e.course_name, e.telecrm_link, u.name as salesperson_name, ba.account_name as bank_account_name
+              e.course_name, e.telecrm_link, e.total_amount, e.created_at as enrollment_created_at,
+              e.is_refunded, u.name as salesperson_name, ba.account_name as bank_account_name
        FROM payments p
        JOIN students s ON p.student_id = s.id
        JOIN enrollments e ON p.enrollment_id = e.id
@@ -2291,7 +2292,55 @@ app.get('/api/approvals/pending', auth(['admin', 'manager', 'ops']), async (req,
        WHERE p.status = 'pending_approval'${adminHidden}
        ORDER BY p.created_at ASC`
     );
-    res.json(result.rows);
+    const approvals = result.rows;
+    if (approvals.length) {
+      // Load non-image history for every enrollment with a pending approval.
+      // Amounts/dates are computed from actual approved payments so older
+      // enrollments (where payment_date or pending_amount may be missing/stale)
+      // show the same accurate breakdown.
+      const enrollmentIds = [...new Set(approvals.map((a) => a.enrollment_id))];
+      const histRes = await query(
+        `SELECT p.id, p.enrollment_id, p.status, p.amount_paid, p.pending_amount,
+                p.payment_mode, p.transaction_id, p.payment_date, p.created_at, p.approved_at,
+                p.rejection_reason,
+                COALESCE(p.payment_date, p.approved_at, p.created_at) AS effective_date,
+                CASE
+                  WHEN jsonb_typeof(p.receipt_urls) = 'array' AND jsonb_array_length(p.receipt_urls) > 0
+                    THEN jsonb_array_length(p.receipt_urls)
+                  WHEN p.receipt_url IS NOT NULL THEN 1
+                  ELSE 0
+                END AS receipt_count,
+                ba.account_name as bank_account_name
+         FROM payments p
+         LEFT JOIN bank_accounts ba ON ba.id = p.bank_account_id
+         WHERE p.enrollment_id = ANY($1::int[])
+         ORDER BY p.enrollment_id, COALESCE(p.payment_date, p.approved_at, p.created_at), p.id`,
+        [enrollmentIds]
+      );
+      const byEnrollment = new Map();
+      for (const h of histRes.rows) {
+        if (!byEnrollment.has(h.enrollment_id)) byEnrollment.set(h.enrollment_id, []);
+        byEnrollment.get(h.enrollment_id).push(h);
+      }
+      for (const a of approvals) {
+        const history = byEnrollment.get(a.enrollment_id) || [];
+        const total = Number(a.total_amount) || 0;
+        const priorApproved = history
+          .filter((h) => h.status === 'approved' && h.id !== a.id)
+          .reduce((sum, h) => sum + (Number(h.amount_paid) || 0), 0);
+        const counted = history.filter((h) => h.status !== 'rejected');
+        const idx = counted.findIndex((h) => h.id === a.id);
+        a.payment_history = history.map((h) => ({ ...h, is_current: h.id === a.id }));
+        a.prior_approved_amount = priorApproved;
+        a.paid_after = priorApproved + (Number(a.amount_paid) || 0);
+        a.pending_before = Math.max(0, total - priorApproved);
+        a.pending_after = Math.max(0, total - (priorApproved + (Number(a.amount_paid) || 0)));
+        a.payment_number = idx >= 0 ? idx + 1 : counted.length + 1;
+        a.total_payments = counted.length;
+        a.effective_date = a.payment_date || a.created_at;
+      }
+    }
+    res.json(approvals);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
