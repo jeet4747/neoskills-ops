@@ -71,6 +71,7 @@ function generateGstInvoice(data) {
   const meta = docMeta(data.doc_type);
   const isInvoice = meta.key === 'invoice';
   const status = String(data.status || '').toLowerCase();
+  const isRefunded = !!(data.is_refunded || status === 'refunded');
 
   const items = (data.items || []).map((it) => ({
     description: it.description || '',
@@ -120,7 +121,7 @@ function generateGstInvoice(data) {
     const bx = m + W - badgeW;
     const by = y + 4;
     const paid = status === 'paid';
-    const cancelled = status === 'cancelled';
+    const cancelled = status === 'cancelled' || isRefunded;
     const badgeBg = paid ? '#dcfce7' : cancelled ? '#fee2e2' : '#fef3c7';
     const badgeFg = paid ? '#166534' : cancelled ? '#991b1b' : '#92400e';
     doc.roundedRect(bx, by, badgeW, badgeH, 9).fill(badgeBg);
@@ -128,6 +129,22 @@ function generateGstInvoice(data) {
   }
 
   y = subBottom + 14;
+
+  if (isRefunded) {
+    const bannerH = 44;
+    doc.roundedRect(m, y, W, bannerH, 4).fill('#fef2f2').strokeColor('#fca5a5').lineWidth(1).stroke();
+    doc.rect(m, y, 5, bannerH).fill('#dc2626');
+    const refundAmt = Number(data.refunded_amount) || 0;
+    doc.font('DVB').fontSize(10.5).fillColor('#991b1b')
+      .text('REFUND ISSUED TO CANDIDATE', m + 14, y + 8, { width: W - 28 });
+    doc.font('DV').fontSize(8.2).fillColor('#7f1d1d').text(
+      refundAmt > 0
+        ? `Refunded amount: ${money(symbol, refundAmt)} · Net received: ${money(symbol, 0)}. This invoice has been refunded in full and is no longer payable.`
+        : 'Payment has been refunded to the candidate in full. This invoice is no longer payable.',
+      m + 14, y + 23, { width: W - 28 }
+    );
+    y += bannerH + 14;
+  }
 
   // two boxes: BILLED TO / DOCUMENT DETAILS
   const gap = 14;

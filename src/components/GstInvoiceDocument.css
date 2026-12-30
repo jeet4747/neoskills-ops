@@ -111,6 +111,26 @@
 .gst-status-paid { background: #dcfce7; color: #166534; }
 .gst-status-unpaid { background: #fef3c7; color: #92400e; }
 .gst-status-cancelled { background: #fee2e2; color: #991b1b; }
+.gst-status-refunded { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+
+.gst-refund-banner {
+  margin: 12px 0 14px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-left: 5px solid #dc2626;
+  color: #7f1d1d;
+}
+
+.gst-refund-banner strong {
+  display: block;
+  color: #991b1b;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+}
+
+.gst-refund-banner span { display: block; font-size: 10.5px; margin-top: 2px; }
 
 .gst-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 

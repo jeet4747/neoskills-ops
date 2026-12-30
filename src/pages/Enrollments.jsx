@@ -321,6 +321,7 @@ export default function Enrollments() {
         <div className="flex items-center gap-1.5 flex-wrap">
           <p className="font-medium text-gray-900">{r.student_name}</p>
           {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+          {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
         </div>
         <p className="text-xs text-gray-400">{r.student_phone || r.student_email || ''}</p>
         <div className="flex items-center gap-1.5 mt-2">
@@ -331,7 +332,7 @@ export default function Enrollments() {
                 title="Edit enrollment">
                 <Pencil size={14} />
               </button>
-              {Number(r.pending_amount) > 0 && (
+              {Number(r.pending_amount) > 0 && !r.is_refunded && (
                 <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
                   className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                   title="Record payment for pending">
@@ -382,7 +383,10 @@ export default function Enrollments() {
     { key: 'exam_fee', label: 'Exam Fee', render: (r) => fmtINR(r.exam_fee || 0) },
     { key: 'total_amount', label: 'Total', render: (r) => <span className="font-semibold text-gray-900">{fmtINR(r.total_amount)}</span> },
     { key: 'paid_amount', label: 'Received', render: (r) => (
-      <span className="font-medium text-emerald-600">{fmtINR(r.paid_amount || 0)}</span>
+      <span className={`font-medium ${r.is_refunded ? 'text-red-600' : 'text-emerald-600'}`}>
+        {fmtINR(r.paid_amount || 0)}
+        {r.is_refunded && <span className="block text-[10px] font-normal text-red-500">Refunded {fmtINR(r.refunded_amount || 0)}</span>}
+      </span>
     )},
     { key: 'pending_amount', label: 'Pending', render: (r) => (
       <span className={`font-medium ${Number(r.pending_amount) > 0 ? 'text-amber-600' : 'text-gray-400'}`}>
@@ -402,7 +406,9 @@ export default function Enrollments() {
       </span>
     )},
     { key: 'support_included', label: 'Support', render: (r) => r.support_included ? 'Yes' : 'No' },
-    { key: 'status', label: 'Status', render: (r) => (
+    { key: 'status', label: 'Status', render: (r) => r.is_refunded ? (
+      <Badge status="rejected">Refunded</Badge>
+    ) : (
       <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
         {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
       </Badge>
@@ -510,9 +516,9 @@ export default function Enrollments() {
 
   function exportCSV() {
     if (!enrollments.length) { toast.info('No data to export'); return; }
-    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Advance,Status,Date\n';
+    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Advance,Refunded,Status,Date\n';
     const rows = enrollments.map((r) =>
-      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.is_advance ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
+      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.is_advance ? 'Yes' : 'No'},${r.is_refunded ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -615,13 +621,18 @@ export default function Enrollments() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-sm font-semibold text-gray-900 truncate">{r.student_name}</p>
                             {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+                            {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
                           </div>
                           <p className="text-[11px] text-gray-400">{r.student_phone || r.student_email || ''}</p>
                         </div>
                       </div>
-                      <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
-                        {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
-                      </Badge>
+                      {r.is_refunded ? (
+                        <Badge status="rejected">Refunded</Badge>
+                      ) : (
+                        <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
+                          {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
+                        </Badge>
+                      )}
                     </div>
 
                     {/* Row 2: Module + Category + Training Month */}
@@ -650,7 +661,9 @@ export default function Enrollments() {
                     <div className="flex items-center gap-3 text-xs">
                       <span className="text-gray-400">Total:</span>
                       <span className="font-semibold text-gray-900">{fmtINR(r.total_amount)}</span>
-                      <span className="text-emerald-600 font-medium">{fmtINR(r.paid_amount || 0)} recv</span>
+                      <span className={`font-medium ${r.is_refunded ? 'text-red-600' : 'text-emerald-600'}`}>
+                        {fmtINR(r.paid_amount || 0)} recv{r.is_refunded ? ` (refunded ${fmtINR(r.refunded_amount || 0)})` : ''}
+                      </span>
                       {Number(r.pending_amount) > 0 && <span className="text-amber-600 font-medium">{fmtINR(r.pending_amount)} pend</span>}
                     </div>
 
@@ -662,7 +675,7 @@ export default function Enrollments() {
                             className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Edit">
                             <Pencil size={14} />
                           </button>
-                          {Number(r.pending_amount) > 0 && (
+                          {Number(r.pending_amount) > 0 && !r.is_refunded && (
                             <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
                               className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Record payment">
                               <Banknote size={14} />

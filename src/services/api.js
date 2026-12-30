@@ -113,6 +113,7 @@ export const api = {
     create: (data) => request('/enrollments', { method: 'POST', body: JSON.stringify(data) }),
     createCombined: (data) => request('/enrollments/combined', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/enrollments/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    refund: (id, refunded = true) => request(`/enrollments/${id}/refund`, { method: 'POST', body: JSON.stringify({ refunded }) }),
     remove: (id, reason) => request(`/enrollments/${id}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
     requestDeletion: (id, reason) => request(`/enrollments/${id}/request-deletion`, { method: 'POST', body: JSON.stringify({ reason }) }),
   },
@@ -302,6 +303,7 @@ export const api = {
     pendingEnrollments: () => request('/gst-invoices/pending-enrollments'),
     create: (data) => request('/gst-invoices', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/gst-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    refund: (id, refunded = true) => request(`/gst-invoices/${id}/refund`, { method: 'POST', body: JSON.stringify({ refunded }) }),
     remove: (id) => request(`/gst-invoices/${id}`, { method: 'DELETE' }),
     convert: (id) => request(`/gst-invoices/${id}/convert`, { method: 'POST' }),
     downloadPdf: async (id, filename) => {
