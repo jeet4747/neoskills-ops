@@ -2611,7 +2611,7 @@ app.put('/api/receipts/:id', auth(['admin', 'manager', 'ops']), async (req, res)
   }
 });
 
-app.delete('/api/receipts/:id', auth(['admin']), async (req, res) => {
+app.delete('/api/receipts/:id', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
     const result = await query('DELETE FROM receipts WHERE id = $1 RETURNING id', [req.params.id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Receipt not found' });
