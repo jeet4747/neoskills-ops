@@ -122,6 +122,7 @@ export default function Dashboard() {
   const isHR = user?.role === 'hr';
   const canSell = user?.can_sell;
   const isManager = user?.role === 'manager' || user?.role === 'admin' || user?.role === 'ops';
+  const isTeamViewer = isManager || user?.role === 'tech_support';
   const isSales = user?.role === 'sales' || (isHR && canSell);
   const showHRPanel = isHR && !canSell;
 
@@ -434,7 +435,7 @@ export default function Dashboard() {
             </span>
           </div>
           <p className="mt-0.5 text-sm text-slate-400">
-            {isManager ? 'Team performance and business intelligence' : 'Your performance overview'}
+            {isTeamViewer ? 'Team performance and business intelligence' : 'Your performance overview'}
             <span className="mx-1.5 text-slate-300">·</span>{currentMonthLabel}
           </p>
         </div>
@@ -497,16 +498,16 @@ export default function Dashboard() {
         />
         <KpiCard
           icon={TrendingUp}
-          label={isManager ? 'Total Nominations' : 'My Nominations'}
+          label={isTeamViewer ? 'Total Nominations' : 'My Nominations'}
           value={totalNominations}
-          sub={`${isManager ? 'Team' : 'Your'} enrollments in ${currentMonthLabel}`}
+          sub={`${isTeamViewer ? 'Team' : 'Your'} enrollments in ${currentMonthLabel}`}
           change={pctChange(summary?.month_total_enrollments, summary?.prev_total_enrollments)}
           tone="brand"
         />
       </div>
 
       {/* C. Team targets (full width) */}
-      {(isSales || ((targets.length > 0 || team.length > 0) && isManager)) && (
+      {(isSales || ((targets.length > 0 || team.length > 0) && isTeamViewer)) && (
         <div className={`grid grid-cols-1 gap-5 ${isSales && (targets.length > 0 || team.length > 0) ? 'xl:grid-cols-3' : ''}`}>
           {(targets.length > 0 || team.length > 0) && (
             <Card className={isSales ? 'xl:col-span-2' : ''}>
@@ -684,9 +685,9 @@ export default function Dashboard() {
 
       {/* D. Live performance + review (combined) */}
       <Card className="overflow-hidden">
-        <div className={`flex flex-col ${isManager ? 'lg:flex-row' : ''}`}>
+        <div className={`flex flex-col ${isTeamViewer ? 'lg:flex-row' : ''}`}>
           {/* Performer first on mobile (stacked order), right side on desktop */}
-          <div className={`min-w-0 ${isManager ? 'order-1 lg:order-2 lg:w-1/2' : 'w-full'}`}>
+          <div className={`min-w-0 ${isTeamViewer ? 'order-1 lg:order-2 lg:w-1/2' : 'w-full'}`}>
             <PerformerToday
               data={performerToday}
               loading={performerLoading}
@@ -713,7 +714,7 @@ export default function Dashboard() {
       </Card>
 
       {/* E. Team performance */}
-      {isManager && (
+      {isTeamViewer && (
         <Card>
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
