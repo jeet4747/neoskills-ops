@@ -160,9 +160,10 @@ export default function Dashboard() {
   useEffect(() => {
     setSelectedMonth(istMonth());
     const months = [];
+    const now = new Date();
     for (let i = 0; i < 12; i++) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
+      // Use day 1 to avoid month-end rollover (e.g. Dec 31 minus 1 month -> Dec, skipping Nov).
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       months.push(istMonth(d));
     }
     setMonthOptions(months);

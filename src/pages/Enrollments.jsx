@@ -45,9 +45,9 @@ export default function Enrollments() {
   const [filterMonth, setFilterMonth] = useState(() => istMonth());
   const [monthOptions, setMonthOptions] = useState(() => {
     const months = [];
+    const now = new Date();
     for (let i = 0; i < 12; i++) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       months.push({ value: istMonth(d), label: d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) });
     }
     return months;

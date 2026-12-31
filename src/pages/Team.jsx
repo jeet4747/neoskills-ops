@@ -58,9 +58,9 @@ export default function Team() {
 
   useEffect(() => {
     const months = [];
+    const now = new Date();
     for (let i = 0; i < 12; i++) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       months.push(istMonth(d));
     }
     setMonthOptions(months);
