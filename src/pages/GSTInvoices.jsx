@@ -85,6 +85,7 @@ function settingsTermsText(settings) {
 function emptyForm() {
   return {
     id: null,
+    invoice_number: '',
     invoice_date: istDate(),
     reference: '',
     student_name: '',
@@ -348,6 +349,7 @@ export default function GSTInvoices() {
     try {
       const payload = {
         ...form,
+        invoice_number: String(form.invoice_number || '').trim(),
         invoice_date: form.invoice_date,
         sac: form.sac || settings.sac,
         prefix: settings.prefix,
@@ -633,6 +635,14 @@ export default function GSTInvoices() {
                   <div>
                     <label className="text-xs text-gray-500 font-medium mb-1 block">{DATE_LABELS[doc.docType]}</label>
                     <input type="date" className="input-field" value={form.invoice_date} onChange={(e) => set({ invoice_date: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">
+                      {doc.docType === 'quotation' ? 'Quotation Number' : doc.docType === 'proforma' ? 'Proforma Number' : 'Invoice Number'}
+                    </label>
+                    <input className="input-field" value={form.invoice_number || ''}
+                      onChange={(e) => set({ invoice_number: e.target.value })}
+                      placeholder="Leave blank to auto-generate" />
                   </div>
                   <div>
                     <label className="text-xs text-gray-500 font-medium mb-1 block">Reference</label>
@@ -959,7 +969,7 @@ export default function GSTInvoices() {
             </div>
             <div className="relative mb-3">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input className="input-field pl-9" placeholder="Search by document no, name, company…" value={search}
+              <input className="input-field pl-9" placeholder="Search by invoice no, reference no, name, company…" value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             </div>
             <div className="overflow-x-auto">

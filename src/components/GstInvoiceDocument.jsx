@@ -113,7 +113,7 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
           <div className="gst-box">
             <h4>DOCUMENT DETAILS</h4>
             <div className="in gst-kv">
-              <div><span>{numberLabel}</span><b>{form.invoice_number || (form.id ? `#${form.id}` : 'Draft')}</b></div>
+              <div><span>{numberLabel}</span><b>{form.invoice_number || (form.id ? `#${form.id}` : 'Auto on save')}</b></div>
               <div><span>Date</span><b>{dateLabel(form.invoice_date)}</b></div>
               {isQuotation && <div><span>Valid Until</span><b>{dateLabel(form.valid_until)}</b></div>}
               <div><span>Reference</span><b>{form.reference || '-'}</b></div>

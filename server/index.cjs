@@ -2738,6 +2738,21 @@ function addDaysISO(value, days) {
   return d.toISOString().slice(0, 10);
 }
 
+async function validateCustomGstInvoiceNumber(value, excludeId = null) {
+  const custom = String(value || '').trim();
+  if (!custom) return null;
+  const dup = await query(
+    `SELECT id FROM gst_invoices WHERE LOWER(invoice_number) = LOWER($1) AND ($2::int IS NULL OR id <> $2) LIMIT 1`,
+    [custom, excludeId]
+  );
+  if (dup.rows.length) {
+    const e = new Error(`Invoice number "${custom}" already exists`);
+    e.status = 409;
+    throw e;
+  }
+  return custom;
+}
+
 async function nextGstInvoiceNumber(docType, fyLabel, settings) {
   const prefix = gstDocPrefix(docType, settings);
   const res = await query(
@@ -2777,7 +2792,11 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
   const type = GST_DOC_TYPES[docType] ? docType : 'invoice';
   const date = invoiceDate || body.invoice_date || new Date();
   const fy = fiscalYearParts(date);
-  const { number, seq, prefix } = await nextGstInvoiceNumber(type, fy.label, settings);
+  const customNumber = await validateCustomGstInvoiceNumber(body.invoice_number);
+  // Always consume the next auto sequence so a later auto-generated number
+  // can never collide with a manually entered invoice number.
+  const { number: autoNumber, seq, prefix } = await nextGstInvoiceNumber(type, fy.label, settings);
+  const number = customNumber || autoNumber;
   const c = computeGstInvoice(body, settings);
   const validUntil = type === 'quotation'
     ? (body.valid_until || addDaysISO(date, 15))
@@ -2957,7 +2976,7 @@ app.get('/api/gst-invoices', auth(['admin', 'manager', 'ops']), async (req, res)
     const conditions = [];
     const params = [];
     if (search) {
-      conditions.push(`(i.invoice_number ILIKE $${params.length + 1} OR i.student_name ILIKE $${params.length + 1} OR i.company ILIKE $${params.length + 1})`);
+      conditions.push(`(i.invoice_number ILIKE $${params.length + 1} OR i.reference ILIKE $${params.length + 1} OR i.student_name ILIKE $${params.length + 1} OR i.company ILIKE $${params.length + 1})`);
       params.push(`%${search}%`);
     }
     if (type && GST_DOC_TYPES[type]) {
@@ -3049,7 +3068,7 @@ app.post('/api/gst-invoices', auth(['admin', 'manager', 'ops']), async (req, res
     });
     res.status(201).json(saved);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -3081,12 +3100,22 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
     let prefix = existing.prefix;
     let sequence = existing.sequence;
     let fiscalYear = existing.fiscal_year;
-    if (docType !== oldType || fy.label !== existing.fiscal_year) {
+    const typeOrFyChanged = docType !== oldType || fy.label !== existing.fiscal_year;
+    const rawNumber = b.invoice_number === undefined ? null : String(b.invoice_number).trim();
+    const typedNewNumber = !!rawNumber
+      && rawNumber.toLowerCase() !== String(existing.invoice_number || '').trim().toLowerCase();
+    const customNumber = typedNewNumber
+      ? await validateCustomGstInvoiceNumber(rawNumber, existing.id)
+      : null;
+    const clearedToAuto = rawNumber === '';
+    if (typeOrFyChanged || clearedToAuto) {
       const next = await nextGstInvoiceNumber(docType, fy.label, settings);
       invoiceNumber = next.number;
       prefix = next.prefix;
       sequence = next.seq;
       fiscalYear = fy.label;
+    } else if (customNumber) {
+      invoiceNumber = customNumber;
     }
 
     const validUntil = docType === 'quotation'
@@ -3120,7 +3149,7 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
     await syncEnrollmentRefundFromInvoices({ query }, result.rows[0].enrollment_id);
     res.json(result.rows[0]);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -3149,6 +3178,7 @@ app.post('/api/gst-invoices/:id/convert', auth(['admin', 'manager', 'ops']), asy
       body: {
         ...src,
         invoice_date: today,
+        invoice_number: undefined,
         reference: src.reference || `Converted from ${src.invoice_number}`,
       },
       settings,
