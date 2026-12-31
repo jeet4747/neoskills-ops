@@ -23,6 +23,7 @@ import Hiring from './pages/Hiring';
 import GSTInvoices from './pages/GSTInvoices';
 import GSTSettings from './pages/GSTSettings';
 import CertificateGenerator from './pages/CertificateGenerator';
+import ExamTracker from './pages/ExamTracker';
 import AppLayout from './components/Layout/AppLayout';
 import ChristmasSeason from './components/festive/ChristmasSeason';
 
@@ -104,6 +105,7 @@ export default function App() {
           }
         />
         <Route path="training-calendar" element={<TrainingCalendar />} />
+        <Route path="exam-tracker" element={<ExamTracker />} />
         <Route
           path="certificate-generator"
           element={

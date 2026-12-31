@@ -44,6 +44,13 @@ export const auth = {
 };
 
 export const api = {
+  exams: {
+    list: () => request('/exams'),
+    pocs: () => request('/exams/pocs'),
+    create: (data) => request('/exams', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) => request(`/exams/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    remove: (id) => request(`/exams/${id}`, { method: 'DELETE' }),
+  },
   certificates: {
     downloadPdf: async (data, filename) => {
       const token = getToken();
@@ -324,6 +331,7 @@ export const api = {
   },
   calendar: {
     list: (month) => request(`/training-calendar${month ? `?month=${month}` : ''}`),
+    pocs: () => request('/training-calendar/pocs'),
     create: (data) => request('/training-calendar', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/training-calendar/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/training-calendar/${id}`, { method: 'DELETE' }),

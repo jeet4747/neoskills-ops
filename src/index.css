@@ -429,3 +429,112 @@
     animation: none;
   }
 }
+
+/* Happy New Year 2026 -> 2027 banner & flying balloons celebration. */
+.newyear-opening-layer {
+  position: fixed;
+  z-index: 66;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.newyear-banner-float {
+  position: absolute;
+  z-index: 3;
+  top: 5.5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  animation: newYearBannerFloat 9.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.newyear-flight-balloon {
+  position: absolute;
+  z-index: 2;
+  bottom: -170px;
+  filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.22));
+  animation: newYearBalloonRise 8.4s linear both;
+}
+.newyear-ambient-balloon {
+  position: absolute;
+  bottom: -160px;
+  opacity: 0.9;
+  filter: drop-shadow(0 6px 12px rgba(3, 18, 38, 0.35));
+  animation: newYearAmbientRise 11.5s linear infinite;
+}
+.newyear-sparkles {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+}
+.newyear-sparkles span {
+  position: absolute;
+  color: #fde047;
+  font-size: clamp(18px, 2.8vw, 30px);
+  text-shadow: 0 0 12px rgba(253, 224, 71, 0.85);
+  opacity: 0;
+  animation: newYearSparkle 2.4s ease-out infinite;
+}
+.newyear-mini-bob {
+  display: inline-block;
+  animation: newYearMiniBob 2.8s ease-in-out infinite;
+}
+.newyear-mini-bob-delay {
+  animation-delay: 1.4s;
+}
+
+@keyframes newYearBannerFloat {
+  0% { opacity: 0; transform: translate(-50%, -26px) scale(0.88); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -18px) scale(0.96); }
+}
+@keyframes newYearBalloonRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  8% { opacity: 1; }
+  50% {
+    transform: translate3d(var(--ny-sway, 18px), -68vh, 0) rotate(var(--ny-tilt, 4deg));
+  }
+  92% { opacity: 0.95; }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--ny-sway, 18px) * -0.6), -138vh, 0) rotate(calc(var(--ny-tilt, 4deg) * -1));
+  }
+}
+@keyframes newYearAmbientRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  10% { opacity: 0.88; }
+  50% {
+    transform: translate3d(var(--ny-sway, 12px), -62vh, 0) rotate(var(--ny-tilt, 4deg));
+  }
+  88% { opacity: 0.82; }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--ny-sway, 12px) * -0.5), -122vh, 0) rotate(calc(var(--ny-tilt, 4deg) * -1));
+  }
+}
+@keyframes newYearSparkle {
+  0% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  35% { opacity: 1; transform: scale(1.2) rotate(35deg); }
+  100% { opacity: 0; transform: scale(0.3) rotate(90deg); }
+}
+@keyframes newYearMiniBob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-4px) rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .newyear-banner-float,
+  .newyear-flight-balloon,
+  .newyear-ambient-balloon,
+  .newyear-sparkles span,
+  .newyear-mini-bob {
+    animation: none;
+  }
+  .newyear-banner-float { opacity: 1; }
+}

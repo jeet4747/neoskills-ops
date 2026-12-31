@@ -24,3 +24,12 @@ export function isChristmasPeriod(now = new Date()) {
   const time = now.getTime();
   return time >= CHRISTMAS_START.getTime() && time < CHRISTMAS_END.getTime();
 }
+
+// New Year 2026 -> 2027 runs until 3 Jan 2027 12:00 AM in the app's India timezone.
+export const NEW_YEAR_START = new Date('2026-12-31T00:00:00+05:30');
+export const NEW_YEAR_END = new Date('2027-01-03T00:00:00+05:30'); // exclusive
+
+export function isNewYearPeriod(now = new Date()) {
+  const time = now.getTime();
+  return time >= NEW_YEAR_START.getTime() && time < NEW_YEAR_END.getTime();
+}

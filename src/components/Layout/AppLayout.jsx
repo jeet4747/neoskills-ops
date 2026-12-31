@@ -9,9 +9,10 @@ import WorkModePrompt from '../Attendance/WorkModePrompt';
 import DailyReportPrompt from '../Attendance/DailyReportPrompt';
 import DiwaliWishes from '../festive/DiwaliWishes';
 import DiwaliEntryCelebration from '../festive/DiwaliEntryCelebration';
+import NewYearSeason from '../festive/NewYearSeason';
 import ChangePasswordModal from '../ChangePasswordModal';
 import { useAuth } from '../../context/AuthContext';
-import { isDiwaliPeriod, diwaliSeenKey, MOTIVATION_SESSION_KEY, DIWALI_CELEBRATED_KEY, isChristmasPeriod } from '../../utils/festive';
+import { isDiwaliPeriod, diwaliSeenKey, MOTIVATION_SESSION_KEY, DIWALI_CELEBRATED_KEY, isChristmasPeriod, isNewYearPeriod } from '../../utils/festive';
 
 function roleLabel(role) {
   if (role === 'sales') return 'Counsellor';
@@ -30,10 +31,14 @@ export default function AppLayout() {
   const { user, logout } = useAuth();
   const festive = isDiwaliPeriod();
   const [christmas, setChristmas] = useState(() => isChristmasPeriod());
+  const [newYear, setNewYear] = useState(() => isNewYearPeriod());
 
   useEffect(() => {
-    const checkChristmasWindow = () => setChristmas(isChristmasPeriod());
-    const timer = window.setInterval(checkChristmasWindow, 30_000);
+    const checkFestiveWindows = () => {
+      setChristmas(isChristmasPeriod());
+      setNewYear(isNewYearPeriod());
+    };
+    const timer = window.setInterval(checkFestiveWindows, 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -106,6 +111,18 @@ export default function AppLayout() {
             </div>
           </div>
           <div className="flex-1" />
+          {newYear && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('neoops:newyear-replay'))}
+              title="Celebrate Happy New Year 2026 → 2027"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-rose-50 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-amber-900 shadow-sm transition-transform hover:scale-[1.03]"
+            >
+              <span>🎈</span>
+              <span className="hidden sm:inline">Happy New Year</span>
+              <span className="font-bold text-rose-700">2026 → 2027</span>
+            </button>
+          )}
           {festive && (
             <button
               type="button"
@@ -176,6 +193,7 @@ export default function AppLayout() {
       {!diwaliOpen && <MotivationPopup />}
       <DiwaliWishes open={diwaliOpen} onClose={closeDiwali} />
       <DiwaliEntryCelebration active={celebrate} />
+      <NewYearSeason />
       <ChangePasswordModal open={showPassword} onClose={() => setShowPassword(false)} />
     </div>
   );

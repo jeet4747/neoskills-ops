@@ -149,8 +149,8 @@ function auth(roles = []) {
       user.can_sell = !!fresh.rows[0].can_sell;
       user.can_create_batches = !!fresh.rows[0].can_create_batches;
 
-      // Tech Support sees every screen, but can only read. The few personal
-      // actions (attendance, daily work mode, password, notifications) stay on.
+      // Tech Support is read-only by default; explicit personal actions and
+      // exam management are permitted by techSupportWriteAllowed below.
       const safeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
       const isTechSupport = user.role === 'tech_support';
       if (isTechSupport && !safeMethod && !techSupportWriteAllowed(req))
@@ -168,6 +168,7 @@ function auth(roles = []) {
 // Personal actions a read-only Tech Support user may still perform.
 function techSupportWriteAllowed(req) {
   const p = req.path;
+  if ((req.method === 'POST' && p === '/api/exams') || (['PUT', 'DELETE'].includes(req.method) && /^\/api\/exams\/\d+$/.test(p))) return true;
   if (req.method === 'PUT' && p === '/api/auth/change-password') return true;
   if (req.method === 'POST' && p === '/api/work-mode') return true;
   if (req.method === 'POST' && p === '/api/notifications/read') return true;
@@ -1565,6 +1566,80 @@ app.get('/api/batches', auth(), async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+app.get('/api/exams', auth(), async (req, res) => {
+  try {
+    const hasFullAccess = ['admin', 'manager', 'tech_support'].includes(req.user.role);
+    const result = hasFullAccess
+      ? await query('SELECT * FROM exams ORDER BY exam_date DESC, exam_time DESC, id DESC')
+      : await query('SELECT * FROM exams WHERE poc_user_id = $1 ORDER BY exam_date DESC, exam_time DESC, id DESC', [req.user.id]);
+    res.json(result.rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/exams/pocs', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
+  try {
+    const result = await query(
+      `SELECT id, TRIM(name) AS name FROM users
+       WHERE role = 'sales' AND status = 'active' AND removed_at IS NULL
+       ORDER BY TRIM(name)`
+    );
+    res.json(result.rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/exams', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
+  try {
+    const { candidate_name, exam_module, exam_date, exam_time, poc_name, poc_user_id, exam_location } = req.body;
+    if (![candidate_name, exam_module, exam_date, exam_time, poc_name, exam_location].every((v) => typeof v === 'string' && v.trim()))
+      return res.status(400).json({ error: 'Please complete all exam details' });
+    if (!['Home', 'Office'].includes(exam_location))
+      return res.status(400).json({ error: 'Exam location must be Home or Office' });
+    const poc = poc_user_id ? await query(
+      `SELECT id, TRIM(name) AS name FROM users
+       WHERE id = $1 AND role = 'sales' AND status = 'active' AND removed_at IS NULL`,
+      [poc_user_id]
+    ) : null;
+    if (poc_user_id && !poc?.rows.length) return res.status(400).json({ error: 'Select an active POC account' });
+    const result = await query(
+      `INSERT INTO exams (candidate_name, exam_module, exam_date, exam_time, poc_name, poc_user_id, exam_location, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [candidate_name.trim(), exam_module.trim(), exam_date, exam_time, poc?.rows[0]?.name || poc_name.trim(), poc?.rows[0]?.id || null, exam_location, req.user.id]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put('/api/exams/:id', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
+  try {
+    const { candidate_name, exam_module, exam_date, exam_time, poc_name, poc_user_id, exam_location } = req.body;
+    if (![candidate_name, exam_module, exam_date, exam_time, poc_name, exam_location].every((v) => typeof v === 'string' && v.trim()))
+      return res.status(400).json({ error: 'Please complete all exam details' });
+    if (!['Home', 'Office'].includes(exam_location))
+      return res.status(400).json({ error: 'Exam location must be Home or Office' });
+    const poc = poc_user_id ? await query(
+      `SELECT id, TRIM(name) AS name FROM users
+       WHERE id = $1 AND role = 'sales' AND status = 'active' AND removed_at IS NULL`,
+      [poc_user_id]
+    ) : null;
+    if (poc_user_id && !poc?.rows.length) return res.status(400).json({ error: 'Select an active POC account' });
+    const result = await query(
+      `UPDATE exams SET candidate_name = $1, exam_module = $2, exam_date = $3, exam_time = $4,
+       poc_name = $5, poc_user_id = $6, exam_location = $7 WHERE id = $8 RETURNING *`,
+      [candidate_name.trim(), exam_module.trim(), exam_date, exam_time, poc?.rows[0]?.name || poc_name.trim(), poc?.rows[0]?.id || null, exam_location, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Exam not found' });
+    res.json(result.rows[0]);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.delete('/api/exams/:id', auth(['admin', 'manager', 'tech_support']), async (req, res) => {
+  try {
+    const result = await query('DELETE FROM exams WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Exam not found' });
+    res.json({ message: 'Exam deleted' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/api/batches/:id', auth(), async (req, res) => {
@@ -5374,6 +5449,18 @@ async function init() {
         created_by INTEGER REFERENCES users(id),
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS exams (
+        id SERIAL PRIMARY KEY,
+        candidate_name TEXT NOT NULL,
+        exam_module TEXT NOT NULL,
+        exam_date DATE NOT NULL,
+        exam_time TIME NOT NULL,
+        poc_name TEXT NOT NULL,
+        poc_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        exam_location TEXT NOT NULL CHECK (exam_location IN ('Home', 'Office')),
+        created_by INTEGER REFERENCES users(id),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
       CREATE TABLE IF NOT EXISTS batch_members (
         id SERIAL PRIMARY KEY,
         batch_id INTEGER REFERENCES batches(id) ON DELETE CASCADE,
@@ -5564,6 +5651,17 @@ async function init() {
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS telecrm_link TEXT`);
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS is_advance BOOLEAN DEFAULT false`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS can_create_batches BOOLEAN DEFAULT false`);
+      await query(`ALTER TABLE exams ADD COLUMN IF NOT EXISTS poc_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL`);
+      await query(`
+        UPDATE exams e SET poc_user_id = matches.id
+        FROM (
+          SELECT MIN(id) AS id, LOWER(TRIM(name)) AS normalized_name
+          FROM users
+          WHERE role = 'sales' AND status = 'active' AND removed_at IS NULL
+          GROUP BY LOWER(TRIM(name)) HAVING COUNT(*) = 1
+        ) matches
+        WHERE e.poc_user_id IS NULL AND LOWER(TRIM(e.poc_name)) = matches.normalized_name
+      `);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS joined_date DATE`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ`);
       await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT 'invoice'`);

@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, GraduationCap, Banknote, CheckSquare, Award,
-  FileBarChart, Building2, LogOut, X, UserPlus, Trophy, Users, FileText, Layers, Kanban, Radio, Clock, Briefcase, ReceiptText, Settings2, KeyRound, CalendarDays,
+  FileBarChart, Building2, LogOut, X, UserPlus, Trophy, Users, FileText, Layers, Kanban, Radio, Clock, Briefcase, ReceiptText, Settings2, KeyRound, CalendarDays, ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import ChangePasswordModal from '../ChangePasswordModal';
-import { isChristmasPeriod } from '../../utils/festive';
+import { NewYearBalloon } from '../festive/NewYearSeason';
+import { isChristmasPeriod, isNewYearPeriod } from '../../utils/festive';
 
 function ChristmasSidebarTree() {
   return (
@@ -31,6 +32,12 @@ export default function Sidebar({ open, onClose }) {
   const location = useLocation();
   const [pendingCount, setPendingCount] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
+  const [newYear, setNewYear] = useState(() => isNewYearPeriod());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNewYear(isNewYearPeriod()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (user?.role === 'manager' || user?.role === 'admin' || user?.role === 'ops') {
@@ -46,6 +53,7 @@ export default function Sidebar({ open, onClose }) {
     { to: '/tasks', icon: Kanban, label: 'Kanban', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/enrollments', icon: GraduationCap, label: 'Enrollments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/training-calendar', icon: Layers, label: 'Batches & Calendar', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
+    { to: '/exam-tracker', icon: ClipboardList, label: 'Exam Tracker', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
     { to: '/receipts', icon: FileText, label: 'Invoices', roles: ['admin', 'manager', 'ops', 'hr'] },
     { to: '/gst-invoices', icon: ReceiptText, label: 'GST Invoices', roles: ['admin', 'manager', 'ops'] },
     { to: '/payments', icon: Banknote, label: 'Payments', roles: ['sales', 'manager', 'admin', 'ops', 'hr', 'tech_support'] },
@@ -99,6 +107,21 @@ export default function Sidebar({ open, onClose }) {
             <X size={18} />
           </button>
         </div>
+
+        {newYear && (
+          <div className="px-3 pt-3">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('neoops:newyear-replay'))}
+              title="Replay Happy New Year balloons"
+              className="w-full flex items-center justify-center gap-2.5 rounded-2xl bg-white/5 px-3 py-2 border border-amber-300/30 hover:border-amber-300/60 transition-colors"
+            >
+              <span className="newyear-mini-bob"><NewYearBalloon year="2026" paletteIndex={2} size={26} /></span>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-amber-200">Happy New Year</span>
+              <span className="newyear-mini-bob newyear-mini-bob-delay"><NewYearBalloon year="2027" paletteIndex={1} size={26} /></span>
+            </button>
+          </div>
+        )}
 
         <nav className="p-3 space-y-0.5 mt-2 overflow-y-auto flex-1">
           {items.map((item) => (

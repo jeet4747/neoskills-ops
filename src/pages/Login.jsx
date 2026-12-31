@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import DiwaliLights from '../components/festive/DiwaliLights';
 import DiwaliDecor from '../components/festive/DiwaliDecor';
-import { isDiwaliPeriod, isChristmasPeriod } from '../utils/festive';
+import { NewYearBannerCard, NewYearHeroBalloons } from '../components/festive/NewYearSeason';
+import { isDiwaliPeriod, isChristmasPeriod, isNewYearPeriod } from '../utils/festive';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -14,6 +15,12 @@ export default function Login() {
   const navigate = useNavigate();
   const festive = isDiwaliPeriod();
   const christmas = isChristmasPeriod();
+  const [newYear, setNewYear] = useState(() => isNewYearPeriod());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNewYear(isNewYearPeriod()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -34,11 +41,13 @@ export default function Login() {
       <div className="hidden lg:flex w-1/2 gradient-primary items-center justify-center p-12 relative overflow-hidden">
         {festive && <DiwaliDecor />}
         {festive && <DiwaliLights className="absolute inset-x-0 top-0 w-full opacity-90" height={72} />}
+        {newYear && <NewYearHeroBalloons />}
         <div className="absolute inset-0 opacity-10">
           <div className="absolute top-20 left-20 w-72 h-72 bg-white rounded-full blur-3xl" />
           <div className="absolute bottom-20 right-20 w-96 h-96 bg-accent-500 rounded-full blur-3xl" />
         </div>
         <div className="relative z-10 text-center max-w-md">
+          {newYear && <NewYearBannerCard className="mb-6 mx-auto max-w-sm" />}
           <div className={`christmas-login-logo relative mx-auto mb-6 w-fit ${christmas ? 'christmas-login-logo-active christmas-logo-sticker' : ''}`}>
             <img
               src="/icons/icon-192.png"
@@ -65,6 +74,7 @@ export default function Login() {
             </div>
             <h1 className="text-xl font-bold text-primary-600">NeoOps</h1>
             <p className="text-sm text-gray-400">Sales Command Center</p>
+            {newYear && <NewYearBannerCard compact className="mt-4 mx-auto max-w-[260px]" />}
           </div>
 
           <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 space-y-5">
