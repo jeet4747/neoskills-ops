@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Plus, Search, Download, GraduationCap, Upload, FileText, Check, Pencil, Banknote, FileDown, X, Trash2, Clock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Search, Download, GraduationCap, Upload, FileText, Check, Pencil, Banknote, FileDown, X, Trash2, Clock, RotateCcw } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -28,6 +29,7 @@ const CATEGORY_DEAL_MAP = {
 };
 
 export default function Enrollments() {
+  const navigate = useNavigate();
   const { user, readOnly } = useAuth();
   const toast = useToast();
   const isOps = user && (user.role === 'admin' || user.role === 'manager' || user.role === 'ops');
@@ -43,9 +45,9 @@ export default function Enrollments() {
   const [filterMonth, setFilterMonth] = useState(() => istMonth());
   const [monthOptions, setMonthOptions] = useState(() => {
     const months = [];
+    const now = new Date();
     for (let i = 0; i < 12; i++) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       months.push({ value: istMonth(d), label: d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) });
     }
     return months;
@@ -82,6 +84,7 @@ export default function Enrollments() {
 
   const [bankEdit, setBankEdit] = useState(null);
   const [savingBank, setSavingBank] = useState(false);
+  const [refundingId, setRefundingId] = useState(null);
 
   const [requestingDeletion, setRequestingDeletion] = useState(null);
   const [requestReason, setRequestReason] = useState('');
@@ -316,13 +319,18 @@ export default function Enrollments() {
   }
 
   const columns = [
-    { key: 'student_name', label: 'Candidate', render: (r) => (
-      <div>
+    { key: 'student_name', label: 'Candidate', render: (r) => {
+      const rawPhone = r.student_phone ? String(r.student_phone).trim() : '';
+      const phone = /^https?:\/\//i.test(rawPhone) ? '' : rawPhone;
+      const contact = phone || r.student_email || '';
+      return (
+      <div className="max-w-[220px]">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <p className="font-medium text-gray-900">{r.student_name}</p>
+          <p className="font-medium text-gray-900 truncate max-w-[160px]" title={r.student_name}>{r.student_name}</p>
           {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+          {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
         </div>
-        <p className="text-xs text-gray-400">{r.student_phone || r.student_email || ''}</p>
+        <p className="text-xs text-gray-400 truncate" title={contact}>{contact}</p>
         <div className="flex items-center gap-1.5 mt-2">
           {!readOnly && (
             <>
@@ -331,7 +339,7 @@ export default function Enrollments() {
                 title="Edit enrollment">
                 <Pencil size={14} />
               </button>
-              {Number(r.pending_amount) > 0 && (
+              {Number(r.pending_amount) > 0 && !r.is_refunded && (
                 <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
                   className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                   title="Record payment for pending">
@@ -339,6 +347,13 @@ export default function Enrollments() {
                 </button>
               )}
             </>
+          )}
+          {isOps && (
+            <button onClick={(ev) => { ev.stopPropagation(); handleRefundToggle(r); }} disabled={refundingId === r.id}
+              className={`p-1.5 rounded-lg transition-colors disabled:opacity-50 ${r.is_refunded ? 'text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}
+              title={r.is_refunded ? 'Undo refund' : 'Mark as refunded'}>
+              <RotateCcw size={14} />
+            </button>
           )}
           {isOps && (
             <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}
@@ -363,7 +378,8 @@ export default function Enrollments() {
           )}
         </div>
       </div>
-    )},
+      );
+    }},
     { key: 'category', label: 'Category', render: (r) => r.category || <span className="capitalize">{r.deal_type}</span> },
     { key: 'salesperson_name', label: 'Sales POC', render: (r) => (
       <span className="inline-flex items-center gap-1.5">
@@ -382,7 +398,10 @@ export default function Enrollments() {
     { key: 'exam_fee', label: 'Exam Fee', render: (r) => fmtINR(r.exam_fee || 0) },
     { key: 'total_amount', label: 'Total', render: (r) => <span className="font-semibold text-gray-900">{fmtINR(r.total_amount)}</span> },
     { key: 'paid_amount', label: 'Received', render: (r) => (
-      <span className="font-medium text-emerald-600">{fmtINR(r.paid_amount || 0)}</span>
+      <span className={`font-medium ${r.is_refunded ? 'text-red-600' : 'text-emerald-600'}`}>
+        {fmtINR(r.paid_amount || 0)}
+        {r.is_refunded && <span className="block text-[10px] font-normal text-red-500">Refunded {fmtINR(r.refunded_amount || 0)}</span>}
+      </span>
     )},
     { key: 'pending_amount', label: 'Pending', render: (r) => (
       <span className={`font-medium ${Number(r.pending_amount) > 0 ? 'text-amber-600' : 'text-gray-400'}`}>
@@ -402,7 +421,9 @@ export default function Enrollments() {
       </span>
     )},
     { key: 'support_included', label: 'Support', render: (r) => r.support_included ? 'Yes' : 'No' },
-    { key: 'status', label: 'Status', render: (r) => (
+    { key: 'status', label: 'Status', render: (r) => r.is_refunded ? (
+      <Badge status="rejected">Refunded</Badge>
+    ) : (
       <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
         {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
       </Badge>
@@ -432,6 +453,23 @@ export default function Enrollments() {
       toast.success('Receipt downloaded');
     } catch (e) {
       toast.error(e.message);
+    }
+  }
+
+  async function handleRefundToggle(r) {
+    const next = !r.is_refunded;
+    if (!window.confirm(next
+      ? `Mark refund for ${r.student_name}? Net collected will become ₹0 and the linked tax invoice will be marked REFUNDED.`
+      : `Remove the refund mark for ${r.student_name}? Net collected and invoice status will be restored.`)) return;
+    try {
+      setRefundingId(r.id);
+      await api.enrollments.refund(r.id, next);
+      toast.success(next ? 'Marked as refunded' : 'Refund mark removed');
+      await load();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setRefundingId(null);
     }
   }
 
@@ -510,9 +548,9 @@ export default function Enrollments() {
 
   function exportCSV() {
     if (!enrollments.length) { toast.info('No data to export'); return; }
-    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Advance,Status,Date\n';
+    const headers = 'Candidate,Category,Module,Salesperson,Training Fee,Exam Fee,Total,Received,Pending,Support,Advance,Refunded,Status,Date\n';
     const rows = enrollments.map((r) =>
-      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.is_advance ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
+      `"${r.student_name || ''}","${r.category || r.deal_type || ''}","${r.course_name || ''}","${r.salesperson_name || ''}",${r.training_fee || 0},${r.exam_fee || 0},${r.total_amount},${r.paid_amount || 0},${r.pending_amount || 0},${r.support_included ? 'Yes' : 'No'},${r.is_advance ? 'Yes' : 'No'},${r.is_refunded ? 'Yes' : 'No'},${r.status},${new Date(r.created_at).toLocaleDateString()}`
     ).join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -598,13 +636,13 @@ export default function Enrollments() {
             <>
               {/* Desktop table */}
               <div className="hidden lg:block">
-                <Table columns={columns} data={filteredEnrollments} />
+                <Table columns={columns} data={filteredEnrollments} onRowClick={(r) => navigate(`/enrollments/${r.id}`)} />
               </div>
 
               {/* Mobile cards */}
               <div className="lg:hidden divide-y divide-gray-50">
                 {filteredEnrollments.map((r) => (
-                  <div key={r.id} className="p-4 space-y-2.5">
+                  <div key={r.id} onClick={() => navigate(`/enrollments/${r.id}`)} className="p-4 space-y-2.5 cursor-pointer">
                     {/* Row 1: Name + Status */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -615,13 +653,18 @@ export default function Enrollments() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-sm font-semibold text-gray-900 truncate">{r.student_name}</p>
                             {r.is_advance && <span className="inline-flex rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-inset ring-violet-100">Advance</span>}
+                            {r.is_refunded && <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">Refunded</span>}
                           </div>
-                          <p className="text-[11px] text-gray-400">{r.student_phone || r.student_email || ''}</p>
+                          <p className="text-[11px] text-gray-400 truncate">{/^https?:\/\//i.test(String(r.student_phone || '')) ? (r.student_email || '') : (r.student_phone || r.student_email || '')}</p>
                         </div>
                       </div>
-                      <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
-                        {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
-                      </Badge>
+                      {r.is_refunded ? (
+                        <Badge status="rejected">Refunded</Badge>
+                      ) : (
+                        <Badge status={r.status === 'waiting_approval' ? 'waiting' : r.status === 'active' ? 'pending' : r.status}>
+                          {r.status === 'waiting_approval' ? 'Approval Pending' : r.status === 'active' ? 'Payment Pending' : 'Completed'}
+                        </Badge>
+                      )}
                     </div>
 
                     {/* Row 2: Module + Category + Training Month */}
@@ -650,7 +693,9 @@ export default function Enrollments() {
                     <div className="flex items-center gap-3 text-xs">
                       <span className="text-gray-400">Total:</span>
                       <span className="font-semibold text-gray-900">{fmtINR(r.total_amount)}</span>
-                      <span className="text-emerald-600 font-medium">{fmtINR(r.paid_amount || 0)} recv</span>
+                      <span className={`font-medium ${r.is_refunded ? 'text-red-600' : 'text-emerald-600'}`}>
+                        {fmtINR(r.paid_amount || 0)} recv{r.is_refunded ? ` (refunded ${fmtINR(r.refunded_amount || 0)})` : ''}
+                      </span>
                       {Number(r.pending_amount) > 0 && <span className="text-amber-600 font-medium">{fmtINR(r.pending_amount)} pend</span>}
                     </div>
 
@@ -662,13 +707,20 @@ export default function Enrollments() {
                             className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Edit">
                             <Pencil size={14} />
                           </button>
-                          {Number(r.pending_amount) > 0 && (
+                          {Number(r.pending_amount) > 0 && !r.is_refunded && (
                             <button onClick={(ev) => { ev.stopPropagation(); openPay(r); }}
                               className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="Record payment">
                               <Banknote size={14} />
                             </button>
                           )}
                         </>
+                      )}
+                      {isOps && (
+                        <button onClick={(ev) => { ev.stopPropagation(); handleRefundToggle(r); }} disabled={refundingId === r.id}
+                          className={`p-1.5 rounded-lg transition-colors disabled:opacity-50 ${r.is_refunded ? 'text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}
+                          title={r.is_refunded ? 'Undo refund' : 'Mark as refunded'}>
+                          <RotateCcw size={14} />
+                        </button>
                       )}
                       {isOps && (
                         <button onClick={(ev) => { ev.stopPropagation(); handleDownloadReceipt(r); }}

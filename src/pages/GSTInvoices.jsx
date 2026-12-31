@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Search, FileText, Download, Pencil, Trash2, Save, X, ArrowLeft, Settings2, Printer, Upload, FileCheck2,
-  ChevronDown, ChevronRight,
+  ChevronDown, ChevronRight, RotateCcw,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
@@ -44,7 +44,7 @@ const DOC_TYPE_BADGES = {
   quotation: { status: 'planned', label: 'Quotation' },
 };
 const STATUS_OPTIONS = {
-  invoice: [{ value: 'unpaid', label: 'Unpaid' }, { value: 'paid', label: 'Paid' }],
+  invoice: [{ value: 'unpaid', label: 'Unpaid' }, { value: 'paid', label: 'Paid' }, { value: 'refunded', label: 'Refunded' }],
   proforma: [{ value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' }],
   quotation: [
     { value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' },
@@ -85,6 +85,7 @@ function settingsTermsText(settings) {
 function emptyForm() {
   return {
     id: null,
+    invoice_number: '',
     invoice_date: istDate(),
     reference: '',
     student_name: '',
@@ -170,6 +171,7 @@ export default function GSTInvoices() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(null);
+  const [refundingId, setRefundingId] = useState(null);
   const logoRef = useRef(null);
   const jsonRef = useRef(null);
 
@@ -223,6 +225,7 @@ export default function GSTInvoices() {
       return {
         ...f,
         status: allowed.includes(f.status) ? f.status : allowed[0],
+        is_refunded: value === 'invoice' && f.status === 'refunded',
         valid_until: value === 'quotation'
           ? (f.valid_until || addDaysISO(f.invoice_date, 15))
           : '',
@@ -346,6 +349,7 @@ export default function GSTInvoices() {
     try {
       const payload = {
         ...form,
+        invoice_number: String(form.invoice_number || '').trim(),
         invoice_date: form.invoice_date,
         sac: form.sac || settings.sac,
         prefix: settings.prefix,
@@ -359,8 +363,10 @@ export default function GSTInvoices() {
         font_size: doc.fontSize,
         logo_data: doc.logo,
         terms_override: doc.terms,
+        is_refunded: doc.docType === 'invoice' && (form.status === 'refunded' || !!form.is_refunded),
       };
       delete payload.id;
+      delete payload.status_before_refund;
       if (form.id) {
         await api.gstInvoices.update(form.id, payload);
         toast.success(`${DOC_LABELS[doc.docType]} updated`);
@@ -430,6 +436,21 @@ export default function GSTInvoices() {
       await api.gstInvoices.downloadPdf(r.id, `${label}-${r.invoice_number}.pdf`);
     } catch (e) { toast.error(e.message); }
     finally { setDownloading(null); }
+  }
+
+  async function handleRefundToggle(r) {
+    const next = !(r.is_refunded || r.status === 'refunded');
+    if (!window.confirm(next
+      ? `Mark ${r.invoice_number} as REFUNDED? The linked enrollment will also be marked refunded and net collected will become ₹0.`
+      : `Remove the refund mark from ${r.invoice_number}? The linked enrollment will be updated as well.`)) return;
+    try {
+      setRefundingId(r.id);
+      await api.gstInvoices.refund(r.id, next);
+      toast.success(next ? 'Invoice marked as refunded' : 'Refund mark removed');
+      await load(page, search, typeFilter);
+      loadPendingEnrollments();
+    } catch (e) { toast.error(e.message); }
+    finally { setRefundingId(null); }
   }
 
   const c = computeGst(form, settings, doc);
@@ -515,6 +536,7 @@ export default function GSTInvoices() {
     sent: <Badge status="started">SENT</Badge>,
     accepted: <Badge status="approved">ACCEPTED</Badge>,
     rejected: <Badge status="rejected">REJECTED</Badge>,
+    refunded: <Badge status="rejected">REFUNDED</Badge>,
   }[s] || String(s || '').toUpperCase());
 
   const columns = [
@@ -524,7 +546,15 @@ export default function GSTInvoices() {
     } },
     { key: 'invoice_number', label: 'Document No.', render: (r) => <span className="font-semibold text-gray-900">{r.invoice_number}</span> },
     { key: 'invoice_date', label: 'Date', render: (r) => new Date(r.invoice_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) },
-    { key: 'student_name', label: 'Customer', render: (r) => <div><p className="font-medium">{r.student_name}</p>{r.company && <p className="text-xs text-gray-400">{r.company}</p>}</div> },
+    { key: 'student_name', label: 'Customer', render: (r) => (
+      <div>
+        <p className="font-medium">{r.student_name}</p>
+        {r.company && <p className="text-xs text-gray-400">{r.company}</p>}
+        {(r.is_refunded || r.status === 'refunded') && (
+          <p className="text-[10px] font-semibold text-red-600 mt-0.5">Refunded to candidate</p>
+        )}
+      </div>
+    ) },
     { key: 'state', label: 'State', render: (r) => r.state || <span className="text-gray-400">—</span> },
     { key: 'subtotal', label: 'Taxable', render: (r) => `₹${Number(r.subtotal).toLocaleString()}` },
     { key: 'gst', label: 'GST', render: (r) => {
@@ -542,6 +572,13 @@ export default function GSTInvoices() {
         </button>
         {!readOnly && (
           <>
+            {normalizeDocType(r.doc_type) === 'invoice' && (
+              <button onClick={() => handleRefundToggle(r)} disabled={refundingId === r.id}
+                className={`p-1.5 hover:bg-gray-100 rounded-lg ${r.is_refunded || r.status === 'refunded' ? 'text-red-600 hover:text-red-700' : 'text-gray-500 hover:text-red-600'}`}
+                title={r.is_refunded || r.status === 'refunded' ? 'Undo refund' : 'Mark as refunded'}>
+                <RotateCcw size={15} />
+              </button>
+            )}
             {normalizeDocType(r.doc_type) !== 'invoice' && (
               <button onClick={() => handleConvert(r)} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-emerald-600" title="Convert to Tax Invoice">
                 <FileCheck2 size={15} />
@@ -598,6 +635,14 @@ export default function GSTInvoices() {
                   <div>
                     <label className="text-xs text-gray-500 font-medium mb-1 block">{DATE_LABELS[doc.docType]}</label>
                     <input type="date" className="input-field" value={form.invoice_date} onChange={(e) => set({ invoice_date: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">
+                      {doc.docType === 'quotation' ? 'Quotation Number' : doc.docType === 'proforma' ? 'Proforma Number' : 'Invoice Number'}
+                    </label>
+                    <input className="input-field" value={form.invoice_number || ''}
+                      onChange={(e) => set({ invoice_number: e.target.value })}
+                      placeholder="Leave blank to auto-generate" />
                   </div>
                   <div>
                     <label className="text-xs text-gray-500 font-medium mb-1 block">Reference</label>
@@ -924,7 +969,7 @@ export default function GSTInvoices() {
             </div>
             <div className="relative mb-3">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input className="input-field pl-9" placeholder="Search by document no, name, company…" value={search}
+              <input className="input-field pl-9" placeholder="Search by invoice no, reference no, name, company…" value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             </div>
             <div className="overflow-x-auto">

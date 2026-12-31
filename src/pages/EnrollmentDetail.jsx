@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, DollarSign, Calendar, User, BookOpen, Download, FileDown, ExternalLink, Pencil, Save } from 'lucide-react';
+import { ArrowLeft, DollarSign, Calendar, User, BookOpen, Download, FileDown, ExternalLink, Pencil, Save, RotateCcw } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -37,6 +37,7 @@ export default function EnrollmentDetail() {
   const [showEditBank, setShowEditBank] = useState(false);
   const [bankEdit, setBankEdit] = useState(null);
   const [savingBank, setSavingBank] = useState(false);
+  const [savingRefund, setSavingRefund] = useState(false);
 
   const isOps = user && (user.role === 'admin' || user.role === 'manager' || user.role === 'ops');
   const isOwner = user && user.id === enrollment?.sales_user_id;
@@ -130,6 +131,24 @@ export default function EnrollmentDetail() {
     }
   }
 
+  async function handleRefundToggle() {
+    const next = !enrollment.is_refunded;
+    if (!window.confirm(next
+      ? `Mark refund for ${enrollment.student_name}? This will set net collected to ₹0 and flag the linked tax invoice as REFUNDED.`
+      : `Remove the refund mark for ${enrollment.student_name}? Net collected and invoice status will be restored.`)) return;
+    try {
+      setSavingRefund(true);
+      const updated = await api.enrollments.refund(id, next);
+      setEnrollment((e) => ({ ...e, ...updated }));
+      toast.success(next ? 'Marked as refunded' : 'Refund mark removed');
+      await load();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setSavingRefund(false);
+    }
+  }
+
   function openEditTelecrm() {
     setTelecrmInput(enrollment?.telecrm_link || '');
     setShowEditTelecrm(true);
@@ -193,10 +212,12 @@ export default function EnrollmentDetail() {
 
   if (!enrollment) return null;
 
-  const totalPaid = payments
+  const grossPaid = payments
     .filter((p) => p.status === 'approved')
     .reduce((sum, p) => sum + Number(p.amount_paid), 0);
-  const totalPending = Number(enrollment.total_amount) - totalPaid;
+  const isRefunded = !!enrollment.is_refunded;
+  const totalPaid = isRefunded ? 0 : grossPaid;
+  const totalPending = isRefunded ? Number(enrollment.total_amount) : Number(enrollment.total_amount) - totalPaid;
 
   return (
     <div className="space-y-6">
@@ -216,7 +237,22 @@ export default function EnrollmentDetail() {
                 <p className="text-sm text-gray-500">{enrollment.course_name}</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              {isOps && (
+                <button
+                  onClick={handleRefundToggle}
+                  disabled={savingRefund}
+                  className={`inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-xl border transition-colors disabled:opacity-50 ${
+                    isRefunded
+                      ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                      : 'bg-white border-gray-200 text-gray-600 hover:bg-red-50 hover:text-red-700 hover:border-red-200'
+                  }`}
+                  title={isRefunded ? 'Remove refund mark' : 'Mark refund to candidate'}
+                >
+                  <RotateCcw size={15} />
+                  {savingRefund ? 'Updating…' : isRefunded ? 'Undo Refund' : 'Mark as Refunded'}
+                </button>
+              )}
               {isOps && (
                 <button
                   onClick={handleDownloadReceipt}
@@ -232,9 +268,19 @@ export default function EnrollmentDetail() {
                   Advance
                 </span>
               )}
-              <Badge status={Number(totalPending) > 0 ? 'active' : 'completed'} />
+              {isRefunded ? (
+                <Badge status="rejected">Refunded</Badge>
+              ) : (
+                <Badge status={Number(totalPending) > 0 ? 'active' : 'completed'} />
+              )}
             </div>
           </div>
+          {isRefunded && (
+            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              <span className="font-semibold">Refund issued to this candidate.</span>
+              {' '}Payment of {fmtINR(grossPaid)} has been returned in full — net collected is ₹0 and the linked tax invoice is marked REFUNDED.
+            </div>
+          )}
           <div className="mt-4 pt-4 border-t border-gray-50 flex flex-col sm:flex-row sm:items-center gap-2">
             <span className="text-xs text-gray-400 uppercase tracking-wider">TeleCRM Link</span>
             {enrollment.telecrm_link ? (
@@ -265,14 +311,16 @@ export default function EnrollmentDetail() {
         </Card>
         <Card>
           <CardBody>
-            <p className="text-[10px] sm:text-xs text-gray-400 uppercase tracking-wider">Paid</p>
-            <p className="text-base sm:text-xl font-bold text-emerald-600 mt-0.5 break-words">{fmtINR(totalPaid)}</p>
+            <p className="text-[10px] sm:text-xs text-gray-400 uppercase tracking-wider">Paid{isRefunded ? ' (Net)' : ''}</p>
+            <p className={`text-base sm:text-xl font-bold mt-0.5 break-words ${isRefunded ? 'text-red-600' : 'text-emerald-600'}`}>{fmtINR(totalPaid)}</p>
+            {isRefunded && <p className="text-[10px] text-red-500 mt-0.5">Refunded {fmtINR(grossPaid)}</p>}
           </CardBody>
         </Card>
         <Card>
           <CardBody>
             <p className="text-[10px] sm:text-xs text-gray-400 uppercase tracking-wider">Pending</p>
             <p className="text-base sm:text-xl font-bold text-amber-600 mt-0.5 break-words">{fmtINR(totalPending)}</p>
+            {isRefunded && <p className="text-[10px] text-gray-400 mt-0.5">Full fee after refund</p>}
           </CardBody>
         </Card>
         <Card>

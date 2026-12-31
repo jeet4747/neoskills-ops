@@ -9,6 +9,114 @@ import Badge from '../components/ui/Badge';
 import { getReceiptUrls } from '../utils/receipts';
 import { PAYMENT_MODES } from '../config/constants';
 
+function fmtINR(n) {
+  return `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+}
+
+function fmtDate(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+  return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function ordinal(n) {
+  const num = Number(n) || 1;
+  const suffix = ['th', 'st', 'nd', 'rd'];
+  const v = num % 100;
+  return `${num}${suffix[(v - 20) % 10] || suffix[v] || suffix[0]}`;
+}
+
+function priorApprovedAmount(payment) {
+  const history = payment.payment_history || [];
+  if (!history.length) return Number(payment.prior_approved_amount || 0);
+  return history
+    .filter((h) => h.status === 'approved' && h.id !== payment.id)
+    .reduce((s, h) => s + Number(h.amount_paid || 0), 0);
+}
+
+function PaymentBreakdown({ payment, editAmount }) {
+  const history = payment.payment_history || [];
+  const priorApproved = priorApprovedAmount(payment);
+  const approvedCount = history.filter((h) => h.status === 'approved' && h.id !== payment.id).length;
+  const total = Number(payment.total_amount || 0);
+  const currentAmount = editAmount !== undefined ? (Number(editAmount) || 0) : Number(payment.amount_paid || 0);
+  const pendingBefore = Math.max(0, total - priorApproved);
+  const pendingAfter = Math.max(0, total - priorApproved - currentAmount);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="rounded-xl bg-gray-50 border border-gray-100 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-gray-400">Total Fee</p>
+          <p className="font-bold text-gray-900 mt-0.5">{fmtINR(total)}</p>
+          <p className="text-[10px] text-gray-400 mt-0.5">Enrolled {fmtDate(payment.enrollment_created_at)}</p>
+        </div>
+        <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-emerald-700">Paid Earlier</p>
+          <p className="font-bold text-emerald-700 mt-0.5">{fmtINR(priorApproved)}</p>
+          <p className="text-[10px] text-emerald-600/80 mt-0.5">
+            {approvedCount ? `${approvedCount} approved payment${approvedCount > 1 ? 's' : ''}` : 'No earlier payments'}
+          </p>
+        </div>
+        <div className="rounded-xl bg-blue-50/60 border border-blue-100 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-blue-700">This Payment</p>
+          <p className="font-bold text-blue-700 mt-0.5">{fmtINR(currentAmount)}</p>
+          <p className="text-[10px] text-blue-600/80 mt-0.5">Date {fmtDate(payment.effective_date || payment.payment_date || payment.created_at)}</p>
+        </div>
+        <div className="rounded-xl bg-amber-50/60 border border-amber-100 p-3">
+          <p className="text-[10px] uppercase tracking-wider text-amber-700">Pending After</p>
+          <p className="font-bold text-amber-700 mt-0.5">{fmtINR(pendingAfter)}</p>
+          <p className="text-[10px] text-amber-600/80 mt-0.5">Was {fmtINR(pendingBefore)} before this</p>
+        </div>
+      </div>
+
+      {history.length > 0 && (
+        <div className="rounded-xl border border-gray-100 overflow-hidden">
+          <div className="px-3 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              Payment History · {history.length} record{history.length !== 1 ? 's' : ''}
+            </span>
+            <span className="text-[10px] text-gray-400">Older dates use payment / approval / entry date</span>
+          </div>
+          <div className="divide-y divide-gray-50">
+            {history.map((h, i) => {
+              const isCurrent = h.is_current || h.id === payment.id;
+              const statusLabel = h.status === 'approved' ? 'Received'
+                : h.status === 'rejected' ? 'Not Received' : 'Awaiting approval';
+              const statusClass = h.status === 'approved' ? 'bg-emerald-50 text-emerald-700'
+                : h.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700';
+              return (
+                <div key={h.id} className={`px-3 py-2.5 text-xs ${isCurrent ? 'bg-blue-50/40' : ''}`}>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-gray-500">#{i + 1}</span>
+                      <span className={`px-1.5 py-0.5 rounded font-medium ${statusClass}`}>{statusLabel}</span>
+                      <span className="text-gray-500">{fmtDate(h.effective_date || h.payment_date || h.approved_at || h.created_at)}</span>
+                      {h.payment_mode && <span className="capitalize text-gray-400">{h.payment_mode}</span>}
+                      {h.bank_account_name && <span className="text-gray-400">· {h.bank_account_name}</span>}
+                    </div>
+                    <span className={`font-bold ${h.status === 'approved' ? 'text-emerald-700' : isCurrent ? 'text-blue-700' : 'text-gray-700'}`}>
+                      {fmtINR(h.amount_paid)}
+                    </span>
+                  </div>
+                  {(h.transaction_id || h.rejection_reason || h.receipt_count > 0) && (
+                    <div className="mt-1 flex items-center gap-3 flex-wrap text-[10px] text-gray-400 pl-6">
+                      {h.transaction_id && <span>Txn: {h.transaction_id}</span>}
+                      {h.receipt_count > 0 && <span>{h.receipt_count} screenshot{h.receipt_count > 1 ? 's' : ''}</span>}
+                      {h.rejection_reason && <span className="text-red-500">Reason: {h.rejection_reason}</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Approvals() {
   const { user, readOnly } = useAuth();
   const toast = useToast();
@@ -194,20 +302,19 @@ export default function Approvals() {
               <CardBody>
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2 flex-wrap">
+                    <div className="flex items-center gap-2.5 mb-3 flex-wrap">
                       <h3 className="font-semibold text-gray-900">{p.student_name}</h3>
                       <span className="text-sm text-gray-500">{p.course_name}</span>
+                      {p.payment_number > 1 && (
+                        <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-100">
+                          {ordinal(p.payment_number)} Payment
+                        </span>
+                      )}
+                      {p.is_refunded && <Badge status="rejected">Refunded</Badge>}
                       <Badge status="pending" />
                     </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-sm">
-                      <div>
-                        <span className="text-gray-400 text-xs block">Amount</span>
-                        <span className="font-semibold text-gray-800">₹{Number(p.amount_paid).toLocaleString()}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-400 text-xs block">Pending</span>
-                        <span className="font-semibold text-amber-600">₹{Number(p.pending_amount).toLocaleString()}</span>
-                      </div>
+                    <PaymentBreakdown payment={p} />
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-sm mt-3">
                       <div>
                         <span className="text-gray-400 text-xs block">Mode</span>
                         <span className="capitalize">{p.payment_mode}</span>
@@ -221,8 +328,8 @@ export default function Approvals() {
                         <span>{p.bank_account_name || '-'}</span>
                       </div>
                       <div>
-                        <span className="text-gray-400 text-xs block">Date</span>
-                        <span>{new Date(p.created_at).toLocaleDateString()}</span>
+                        <span className="text-gray-400 text-xs block">Payment Date</span>
+                        <span>{fmtDate(p.effective_date || p.payment_date || p.created_at)}</span>
                       </div>
                       {p.transaction_id && (
                         <div>
@@ -230,6 +337,10 @@ export default function Approvals() {
                           <span className="text-xs">{p.transaction_id}</span>
                         </div>
                       )}
+                      <div>
+                        <span className="text-gray-400 text-xs block">Submitted</span>
+                        <span>{fmtDate(p.created_at)}</span>
+                      </div>
                     </div>
                     {p.telecrm_link && (
                       <div className="mt-2 flex items-center gap-2 text-xs">
@@ -278,7 +389,7 @@ export default function Approvals() {
         </div>
       )}
 
-      <Modal open={showDetail} onClose={() => { setShowDetail(false); setSelected(null); setEditForm(null); }} title="Review Payment" size="md">
+      <Modal open={showDetail} onClose={() => { setShowDetail(false); setSelected(null); setEditForm(null); }} title="Review Payment" size="lg">
         {selected && editForm && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-4">
@@ -295,6 +406,8 @@ export default function Approvals() {
                 <TelecrmLink link={selected.telecrm_link} />
               </div>
             </div>
+
+            <PaymentBreakdown payment={selected} editAmount={editForm.amount_paid} />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -353,8 +466,12 @@ export default function Approvals() {
 
             <div className="grid grid-cols-3 gap-4 bg-gray-50 rounded-xl p-3 text-sm">
               <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wider">Pending Balance</p>
-                <p className="font-bold text-amber-600">₹{Number(selected.pending_amount).toLocaleString()}</p>
+                <p className="text-xs text-gray-400 uppercase tracking-wider">Pending After Approval</p>
+                <p className="font-bold text-amber-600">
+                  {fmtINR(Math.max(0, Number(selected.total_amount || 0)
+                    - priorApprovedAmount(selected)
+                    - (Number(editForm.amount_paid) || 0)))}
+                </p>
               </div>
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Sale POC</p>
@@ -362,7 +479,7 @@ export default function Approvals() {
               </div>
               <div>
                 <p className="text-xs text-gray-400 uppercase tracking-wider">Recorded On</p>
-                <p>{new Date(selected.created_at).toLocaleDateString()}</p>
+                <p>{fmtDate(selected.created_at)}</p>
               </div>
             </div>
             {getReceiptUrls(selected).length > 0 && (

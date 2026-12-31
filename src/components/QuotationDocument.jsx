@@ -115,7 +115,7 @@ export default function QuotationDocument({ form, settings, totals, doc }) {
             <div className="qt-box">
               <h3>QUOTATION DETAILS</h3>
               <dl>
-                <dt>Quotation No.</dt><dd className="bold">{form.invoice_number || 'Draft'}</dd>
+                <dt>Quotation No.</dt><dd className="bold">{form.invoice_number || 'Auto on save'}</dd>
                 <dt>Reference</dt><dd>{form.reference || '—'}</dd>
                 <dt>Quotation Date</dt><dd>{dateLabel(form.invoice_date)}</dd>
                 <dt>Valid Until</dt><dd>{dateLabel(form.valid_until)}</dd>

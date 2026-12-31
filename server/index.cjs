@@ -666,6 +666,76 @@ app.post('/api/students', auth(), async (req, res) => {
   }
 });
 
+// Refund is a boolean flag on enrollments and tax invoices. Marking it refunds
+// the payment in full: net collected drops to 0, the fee shows as outstanding,
+// and every linked GST tax invoice carries a visible REFUNDED status/note.
+async function setEnrollmentRefund(enrollmentId, refunded) {
+  return withTransaction(async (client) => {
+    const enRes = await client.query('SELECT * FROM enrollments WHERE id = $1 FOR UPDATE', [enrollmentId]);
+    if (!enRes.rows.length) return null;
+    const en = enRes.rows[0];
+    const updated = await client.query(
+      'UPDATE enrollments SET is_refunded = $1 WHERE id = $2 RETURNING *',
+      [!!refunded, enrollmentId]
+    );
+    if (refunded) {
+      await client.query(
+        `UPDATE gst_invoices SET is_refunded = true, status = 'refunded',
+           status_before_refund = COALESCE(status_before_refund, status)
+         WHERE enrollment_id = $1 AND doc_type = 'invoice'`,
+        [enrollmentId]
+      );
+    } else {
+      await client.query(
+        `UPDATE gst_invoices SET is_refunded = false,
+           status = COALESCE(status_before_refund,
+             CASE WHEN COALESCE((SELECT SUM(p.amount_paid) FROM payments p
+                                 WHERE p.enrollment_id = $1 AND p.status = 'approved'), 0) >= $2
+                  THEN 'paid' ELSE 'unpaid' END),
+           status_before_refund = NULL
+         WHERE enrollment_id = $1 AND doc_type = 'invoice'`,
+        [enrollmentId, en.total_amount]
+      );
+    }
+    return updated.rows[0];
+  });
+}
+
+async function syncEnrollmentRefundFromInvoices(client, enrollmentId) {
+  if (!enrollmentId) return;
+  await client.query(
+    `UPDATE enrollments SET is_refunded = EXISTS (
+       SELECT 1 FROM gst_invoices
+       WHERE enrollment_id = $1 AND doc_type = 'invoice' AND is_refunded = true
+     ) WHERE id = $1`,
+    [enrollmentId]
+  );
+}
+
+async function setInvoiceRefund(invoiceId, refunded) {
+  return withTransaction(async (client) => {
+    const invRes = await client.query('SELECT * FROM gst_invoices WHERE id = $1 FOR UPDATE', [invoiceId]);
+    if (!invRes.rows.length) return null;
+    const inv = invRes.rows[0];
+    if (normalizeGstDocType(inv.doc_type) !== 'invoice') {
+      const err = new Error('Only tax invoices can be marked as refunded');
+      err.status = 400;
+      throw err;
+    }
+    const updated = refunded
+      ? await client.query(
+          `UPDATE gst_invoices SET is_refunded = true, status = 'refunded',
+             status_before_refund = COALESCE(status_before_refund, status)
+           WHERE id = $1 RETURNING *`, [invoiceId])
+      : await client.query(
+          `UPDATE gst_invoices SET is_refunded = false,
+             status = COALESCE(status_before_refund, 'unpaid'), status_before_refund = NULL
+           WHERE id = $1 RETURNING *`, [invoiceId]);
+    await syncEnrollmentRefundFromInvoices(client, inv.enrollment_id);
+    return updated.rows[0];
+  });
+}
+
 app.post('/api/enrollments', auth(), async (req, res) => {
   try {
     const { student_id, course_name, deal_type, category, training_fee, exam_fee, total_amount, source, batch_name, support_included, telecrm_link, is_advance } = req.body;
@@ -781,14 +851,18 @@ app.get('/api/enrollments', auth(), async (req, res) => {
     const role = req.user.role;
     let sql = `
       SELECT e.*, s.name as student_name, s.email as student_email, s.phone as student_phone, u.name as salesperson_name,
-        COALESCE((
+        CASE WHEN e.is_refunded THEN 0 ELSE COALESCE((
           SELECT SUM(p.amount_paid) FROM payments p
           WHERE p.enrollment_id = e.id AND p.status = 'approved'
-        ), 0) as paid_amount,
-        GREATEST(e.total_amount - COALESCE((
+        ), 0) END as paid_amount,
+        CASE WHEN e.is_refunded THEN e.total_amount ELSE GREATEST(e.total_amount - COALESCE((
           SELECT SUM(p.amount_paid) FROM payments p
           WHERE p.enrollment_id = e.id AND p.status = 'approved'
-        ), 0), 0) as pending_amount,
+        ), 0), 0) END as pending_amount,
+        CASE WHEN e.is_refunded THEN COALESCE((
+          SELECT SUM(p.amount_paid) FROM payments p
+          WHERE p.enrollment_id = e.id AND p.status = 'approved'
+        ), 0) ELSE 0 END as refunded_amount,
         lp.id as last_payment_id,
         lp.bank_account_id as bank_account_id,
         lp.bank_account_name as bank_account_name
@@ -843,7 +917,19 @@ app.get('/api/enrollments', auth(), async (req, res) => {
 app.get('/api/enrollments/:id', auth(), async (req, res) => {
   try {
     const result = await query(
-      `SELECT e.*, s.name as student_name, s.email as student_email, s.phone as student_phone, u.name as salesperson_name
+      `SELECT e.*, s.name as student_name, s.email as student_email, s.phone as student_phone, u.name as salesperson_name,
+         CASE WHEN e.is_refunded THEN 0 ELSE COALESCE((
+           SELECT SUM(p.amount_paid) FROM payments p
+           WHERE p.enrollment_id = e.id AND p.status = 'approved'
+         ), 0) END as paid_amount,
+         CASE WHEN e.is_refunded THEN e.total_amount ELSE GREATEST(e.total_amount - COALESCE((
+           SELECT SUM(p.amount_paid) FROM payments p
+           WHERE p.enrollment_id = e.id AND p.status = 'approved'
+         ), 0), 0) END as pending_amount,
+         CASE WHEN e.is_refunded THEN COALESCE((
+           SELECT SUM(p.amount_paid) FROM payments p
+           WHERE p.enrollment_id = e.id AND p.status = 'approved'
+         ), 0) ELSE 0 END as refunded_amount
        FROM enrollments e
        JOIN students s ON e.student_id = s.id
        JOIN users u ON e.sales_user_id = u.id
@@ -885,11 +971,15 @@ app.get('/api/enrollments/:id/receipt', auth(['admin', 'manager', 'ops']), async
     );
 
     const considered = paysResult.rows.filter((p) => p.status === 'approved');
-    const totalPaid = considered.reduce((s, p) => s + parseFloat(p.amount_paid), 0);
-    const totalPending = Math.max(0, parseFloat(e.total_amount) - totalPaid);
+    const grossPaid = considered.reduce((s, p) => s + parseFloat(p.amount_paid), 0);
+    const isRefunded = !!e.is_refunded;
+    const totalPaid = isRefunded ? 0 : grossPaid;
+    const totalPending = isRefunded ? parseFloat(e.total_amount) : Math.max(0, parseFloat(e.total_amount) - totalPaid);
     const lastPayment = considered[considered.length - 1] || null;
 
     const receiptData = {
+      is_refunded: isRefunded,
+      refunded_amount: isRefunded ? grossPaid : 0,
       receipt_number: `NEO-${String(e.id).padStart(6, '0')}`,
       date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
       enrollment_id: e.id,
@@ -909,7 +999,7 @@ app.get('/api/enrollments/:id/receipt', auth(['admin', 'manager', 'ops']), async
       total_pending: totalPending,
       amount_paid: lastPayment ? lastPayment.amount_paid : 0,
       payment_mode_label: lastPayment ? (MODE_LABELS[lastPayment.payment_mode] || lastPayment.payment_mode) : '—',
-      payment_status: totalPending > 0 ? 'Partially Paid' : 'Fully Paid',
+      payment_status: isRefunded ? 'Refunded' : totalPending > 0 ? 'Partially Paid' : 'Fully Paid',
       payments: paysResult.rows.map((p) => ({
         date: new Date(p.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
         mode_label: MODE_LABELS[p.payment_mode] || p.payment_mode,
@@ -993,6 +1083,17 @@ app.put('/api/enrollments/:id', auth(), async (req, res) => {
     res.json({ ...updateEnroll.rows[0], student: studentResult?.rows[0] });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/enrollments/:id/refund', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const refunded = req.body?.refunded !== undefined ? !!req.body.refunded : true;
+    const updated = await setEnrollmentRefund(req.params.id, refunded);
+    if (!updated) return res.status(404).json({ error: 'Enrollment not found' });
+    res.json(updated);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -2256,7 +2357,8 @@ app.get('/api/approvals/pending', auth(['admin', 'manager', 'ops']), async (req,
     const adminHidden = role === 'ops' ? " AND p.sales_user_id NOT IN (SELECT id FROM users WHERE role = 'admin')" : '';
     const result = await query(
       `SELECT p.*, s.name as student_name, s.email as student_email, s.phone as student_phone,
-              e.course_name, e.telecrm_link, u.name as salesperson_name, ba.account_name as bank_account_name
+              e.course_name, e.telecrm_link, e.total_amount, e.created_at as enrollment_created_at,
+              e.is_refunded, u.name as salesperson_name, ba.account_name as bank_account_name
        FROM payments p
        JOIN students s ON p.student_id = s.id
        JOIN enrollments e ON p.enrollment_id = e.id
@@ -2265,7 +2367,55 @@ app.get('/api/approvals/pending', auth(['admin', 'manager', 'ops']), async (req,
        WHERE p.status = 'pending_approval'${adminHidden}
        ORDER BY p.created_at ASC`
     );
-    res.json(result.rows);
+    const approvals = result.rows;
+    if (approvals.length) {
+      // Load non-image history for every enrollment with a pending approval.
+      // Amounts/dates are computed from actual approved payments so older
+      // enrollments (where payment_date or pending_amount may be missing/stale)
+      // show the same accurate breakdown.
+      const enrollmentIds = [...new Set(approvals.map((a) => a.enrollment_id))];
+      const histRes = await query(
+        `SELECT p.id, p.enrollment_id, p.status, p.amount_paid, p.pending_amount,
+                p.payment_mode, p.transaction_id, p.payment_date, p.created_at, p.approved_at,
+                p.rejection_reason,
+                COALESCE(p.payment_date, p.approved_at, p.created_at) AS effective_date,
+                CASE
+                  WHEN jsonb_typeof(p.receipt_urls) = 'array' AND jsonb_array_length(p.receipt_urls) > 0
+                    THEN jsonb_array_length(p.receipt_urls)
+                  WHEN p.receipt_url IS NOT NULL THEN 1
+                  ELSE 0
+                END AS receipt_count,
+                ba.account_name as bank_account_name
+         FROM payments p
+         LEFT JOIN bank_accounts ba ON ba.id = p.bank_account_id
+         WHERE p.enrollment_id = ANY($1::int[])
+         ORDER BY p.enrollment_id, COALESCE(p.payment_date, p.approved_at, p.created_at), p.id`,
+        [enrollmentIds]
+      );
+      const byEnrollment = new Map();
+      for (const h of histRes.rows) {
+        if (!byEnrollment.has(h.enrollment_id)) byEnrollment.set(h.enrollment_id, []);
+        byEnrollment.get(h.enrollment_id).push(h);
+      }
+      for (const a of approvals) {
+        const history = byEnrollment.get(a.enrollment_id) || [];
+        const total = Number(a.total_amount) || 0;
+        const priorApproved = history
+          .filter((h) => h.status === 'approved' && h.id !== a.id)
+          .reduce((sum, h) => sum + (Number(h.amount_paid) || 0), 0);
+        const counted = history.filter((h) => h.status !== 'rejected');
+        const idx = counted.findIndex((h) => h.id === a.id);
+        a.payment_history = history.map((h) => ({ ...h, is_current: h.id === a.id }));
+        a.prior_approved_amount = priorApproved;
+        a.paid_after = priorApproved + (Number(a.amount_paid) || 0);
+        a.pending_before = Math.max(0, total - priorApproved);
+        a.pending_after = Math.max(0, total - (priorApproved + (Number(a.amount_paid) || 0)));
+        a.payment_number = idx >= 0 ? idx + 1 : counted.length + 1;
+        a.total_payments = counted.length;
+        a.effective_date = a.payment_date || a.created_at;
+      }
+    }
+    res.json(approvals);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -2536,7 +2686,7 @@ app.put('/api/receipts/:id', auth(['admin', 'manager', 'ops']), async (req, res)
   }
 });
 
-app.delete('/api/receipts/:id', auth(['admin']), async (req, res) => {
+app.delete('/api/receipts/:id', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
     const result = await query('DELETE FROM receipts WHERE id = $1 RETURNING id', [req.params.id]);
     if (!result.rows.length) return res.status(404).json({ error: 'Receipt not found' });
@@ -2632,7 +2782,7 @@ async function getGstSettings() {
 }
 
 const GST_DOC_TYPES = {
-  invoice: { prefix: 'NS', statuses: ['unpaid', 'paid', 'cancelled'], defaultStatus: 'paid' },
+  invoice: { prefix: 'NS', statuses: ['unpaid', 'paid', 'cancelled', 'refunded'], defaultStatus: 'paid' },
   proforma: { prefix: 'PI', statuses: ['draft', 'sent'], defaultStatus: 'draft' },
   quotation: { prefix: 'QT', statuses: ['draft', 'sent', 'accepted', 'rejected'], defaultStatus: 'draft' },
 };
@@ -2661,6 +2811,21 @@ function addDaysISO(value, days) {
   if (Number.isNaN(d.getTime())) return null;
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+async function validateCustomGstInvoiceNumber(value, excludeId = null) {
+  const custom = String(value || '').trim();
+  if (!custom) return null;
+  const dup = await query(
+    `SELECT id FROM gst_invoices WHERE LOWER(invoice_number) = LOWER($1) AND ($2::int IS NULL OR id <> $2) LIMIT 1`,
+    [custom, excludeId]
+  );
+  if (dup.rows.length) {
+    const e = new Error(`Invoice number "${custom}" already exists`);
+    e.status = 409;
+    throw e;
+  }
+  return custom;
 }
 
 async function nextGstInvoiceNumber(docType, fyLabel, settings) {
@@ -2702,7 +2867,11 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
   const type = GST_DOC_TYPES[docType] ? docType : 'invoice';
   const date = invoiceDate || body.invoice_date || new Date();
   const fy = fiscalYearParts(date);
-  const { number, seq, prefix } = await nextGstInvoiceNumber(type, fy.label, settings);
+  const customNumber = await validateCustomGstInvoiceNumber(body.invoice_number);
+  // Always consume the next auto sequence so a later auto-generated number
+  // can never collide with a manually entered invoice number.
+  const { number: autoNumber, seq, prefix } = await nextGstInvoiceNumber(type, fy.label, settings);
+  const number = customNumber || autoNumber;
   const c = computeGstInvoice(body, settings);
   const validUntil = type === 'quotation'
     ? (body.valid_until || addDaysISO(date, 15))
@@ -2713,7 +2882,10 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
   let bankName = settings.bank_account_name;
   let bankNumber = settings.bank_account_number;
   let bankIfsc = settings.bank_ifsc;
+  let enrollmentRefunded = false;
   if (body.enrollment_id) {
+    const enRes = await query('SELECT is_refunded FROM enrollments WHERE id = $1', [body.enrollment_id]);
+    enrollmentRefunded = !!enRes.rows[0]?.is_refunded;
     const bankRes = await query(
       `SELECT ba.account_name, ba.account_number, ba.ifsc
        FROM payments p JOIN bank_accounts ba ON ba.id = p.bank_account_id
@@ -2729,6 +2901,12 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
     }
   }
 
+  const isRefunded = type === 'invoice' && (status === 'refunded' || !!body.is_refunded || enrollmentRefunded);
+  const finalStatus = isRefunded ? 'refunded' : status;
+  const statusBeforeRefund = isRefunded
+    ? (body.status_before_refund || (status !== 'refunded' ? status : 'paid'))
+    : null;
+
   const result = await query(
     `INSERT INTO gst_invoices (
        invoice_number, prefix, sequence, fiscal_year, invoice_date, reference,
@@ -2738,13 +2916,13 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
        supplier_gstin, supplier_address, bank_account_name, bank_account_number, bank_ifsc,
        doc_type, tax_mode, tax_rate, currency, theme_color, font_size, logo_data, terms_override,
        subject, intro_text, acceptance_text,
-       enrollment_id, created_by, valid_until, source_invoice_id
+       enrollment_id, created_by, valid_until, source_invoice_id, is_refunded, status_before_refund
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,
-       $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48
+       $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50
      ) RETURNING *`,
     [number, prefix, seq, fy.label, date, body.reference,
-     body.student_name, body.company, body.location, body.city, body.state, body.state_code, body.customer_gstin, body.poc, status,
+     body.student_name, body.company, body.location, body.city, body.state, body.state_code, body.customer_gstin, body.poc, finalStatus,
      JSON.stringify(c.items), body.sac || settings.sac, c.gst_type,
      c.cgstRate, c.cgst, c.sgstRate, c.sgst, c.igstRate, c.igst,
      c.subtotal, c.round_off, c.total, toWords(c.total),
@@ -2752,9 +2930,12 @@ async function insertGstInvoice({ body, settings, docType, invoiceDate, status, 
      type, body.tax_mode || 'exclusive', body.tax_rate || settings.tax_rate || 18,
      body.currency || 'INR', body.theme_color || '#1f4e79', body.font_size || 13, body.logo_data || null, body.terms_override || null,
      body.subject || null, body.intro_text || null, body.acceptance_text || null,
-     body.enrollment_id || null, createdBy, validUntil, sourceInvoiceId || null]
+     body.enrollment_id || null, createdBy, validUntil, sourceInvoiceId || null, isRefunded, statusBeforeRefund]
   );
   const saved = result.rows[0];
+  if (isRefunded && body.enrollment_id) {
+    await query('UPDATE enrollments SET is_refunded = true WHERE id = $1', [body.enrollment_id]);
+  }
 
   // A tax invoice generated from an enrollment should also produce its payment
   // receipt, so the enrollment stops showing in Pending Receipts.
@@ -2870,7 +3051,7 @@ app.get('/api/gst-invoices', auth(['admin', 'manager', 'ops']), async (req, res)
     const conditions = [];
     const params = [];
     if (search) {
-      conditions.push(`(i.invoice_number ILIKE $${params.length + 1} OR i.student_name ILIKE $${params.length + 1} OR i.company ILIKE $${params.length + 1})`);
+      conditions.push(`(i.invoice_number ILIKE $${params.length + 1} OR i.reference ILIKE $${params.length + 1} OR i.student_name ILIKE $${params.length + 1} OR i.company ILIKE $${params.length + 1})`);
       params.push(`%${search}%`);
     }
     if (type && GST_DOC_TYPES[type]) {
@@ -2928,7 +3109,7 @@ app.get('/api/gst-invoices/pending-enrollments', auth(['admin', 'manager', 'ops'
         WHERE p.enrollment_id = e.id AND p.status = 'approved' AND ${GST_BANK_CONDITION}
         ORDER BY p.id DESC LIMIT 1
       ) lp ON true
-      WHERE NOT EXISTS (
+      WHERE NOT e.is_refunded AND NOT EXISTS (
         SELECT 1 FROM gst_invoices i
         WHERE i.enrollment_id = e.id AND i.doc_type = 'invoice'
       )
@@ -2962,7 +3143,7 @@ app.post('/api/gst-invoices', auth(['admin', 'manager', 'ops']), async (req, res
     });
     res.status(201).json(saved);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -2978,21 +3159,38 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
     const invoiceDate = b.invoice_date || existing.invoice_date;
     const fy = fiscalYearParts(invoiceDate);
     const statuses = GST_DOC_TYPES[docType].statuses;
-    const status = statuses.includes(b.status)
+    let status = statuses.includes(b.status)
       ? b.status
       : (statuses.includes(existing.status) ? existing.status : GST_DOC_TYPES[docType].defaultStatus);
+    const isInvoice = docType === 'invoice';
+    let isRefunded = isInvoice && (b.is_refunded !== undefined ? !!b.is_refunded : status === 'refunded');
+    if (isRefunded) status = 'refunded';
+    else if (status === 'refunded') status = b.status_before_refund || existing.status_before_refund || 'unpaid';
+    const statusBeforeRefund = isRefunded
+      ? (existing.status_before_refund || (existing.status !== 'refunded' ? existing.status : (b.status_before_refund || 'paid')))
+      : null;
     const c = computeGstInvoice(b, settings);
 
     let invoiceNumber = existing.invoice_number;
     let prefix = existing.prefix;
     let sequence = existing.sequence;
     let fiscalYear = existing.fiscal_year;
-    if (docType !== oldType || fy.label !== existing.fiscal_year) {
+    const typeOrFyChanged = docType !== oldType || fy.label !== existing.fiscal_year;
+    const rawNumber = b.invoice_number === undefined ? null : String(b.invoice_number).trim();
+    const typedNewNumber = !!rawNumber
+      && rawNumber.toLowerCase() !== String(existing.invoice_number || '').trim().toLowerCase();
+    const customNumber = typedNewNumber
+      ? await validateCustomGstInvoiceNumber(rawNumber, existing.id)
+      : null;
+    const clearedToAuto = rawNumber === '';
+    if (typeOrFyChanged || clearedToAuto) {
       const next = await nextGstInvoiceNumber(docType, fy.label, settings);
       invoiceNumber = next.number;
       prefix = next.prefix;
       sequence = next.seq;
       fiscalYear = fy.label;
+    } else if (customNumber) {
+      invoiceNumber = customNumber;
     }
 
     const validUntil = docType === 'quotation'
@@ -3010,7 +3208,7 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
          doc_type = $29, tax_mode = $30, tax_rate = $31, currency = $32,
          theme_color = $33, font_size = $34, logo_data = $35, terms_override = $36,
          subject = $37, intro_text = $38, acceptance_text = $39, valid_until = $40,
-         enrollment_id = COALESCE($41, enrollment_id)
+         enrollment_id = COALESCE($41, enrollment_id), is_refunded = $43, status_before_refund = $44
        WHERE id = $42 RETURNING *`,
       [invoiceNumber, prefix, sequence, fiscalYear,
        invoiceDate, b.reference, b.student_name, b.company,
@@ -3021,11 +3219,23 @@ app.put('/api/gst-invoices/:id', auth(['admin', 'manager', 'ops']), async (req, 
        docType, b.tax_mode || 'exclusive', b.tax_rate || settings.tax_rate || 18,
        b.currency || 'INR', b.theme_color || '#1f4e79', b.font_size || 13, b.logo_data || null, b.terms_override || null,
        b.subject || null, b.intro_text || null, b.acceptance_text || null,
-       validUntil, b.enrollment_id || null, req.params.id]
+       validUntil, b.enrollment_id || null, req.params.id, isRefunded, statusBeforeRefund]
     );
+    await syncEnrollmentRefundFromInvoices({ query }, result.rows[0].enrollment_id);
     res.json(result.rows[0]);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+app.post('/api/gst-invoices/:id/refund', auth(['admin', 'manager', 'ops']), async (req, res) => {
+  try {
+    const refunded = req.body?.refunded !== undefined ? !!req.body.refunded : true;
+    const updated = await setInvoiceRefund(req.params.id, refunded);
+    if (!updated) return res.status(404).json({ error: 'Invoice not found' });
+    res.json(updated);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -3043,6 +3253,7 @@ app.post('/api/gst-invoices/:id/convert', auth(['admin', 'manager', 'ops']), asy
       body: {
         ...src,
         invoice_date: today,
+        invoice_number: undefined,
         reference: src.reference || `Converted from ${src.invoice_number}`,
       },
       settings,
@@ -3075,8 +3286,22 @@ app.get('/api/gst-invoices/:id/pdf', auth(['admin', 'manager', 'ops']), async (r
     const inv = result.rows[0];
     const settings = await getGstSettings();
     const docType = normalizeGstDocType(inv.doc_type);
+    let refundedAmount = 0;
+    if (inv.is_refunded || inv.status === 'refunded') {
+      if (inv.enrollment_id) {
+        const paidRes = await query(
+          `SELECT COALESCE(SUM(amount_paid), 0) AS gross_paid FROM payments
+           WHERE enrollment_id = $1 AND status = 'approved'`,
+          [inv.enrollment_id]
+        );
+        refundedAmount = Number(paidRes.rows[0]?.gross_paid) || 0;
+      }
+      if (refundedAmount <= 0) refundedAmount = Number(inv.total_amount) || 0;
+    }
     const payload = {
       ...inv,
+      is_refunded: !!(inv.is_refunded || inv.status === 'refunded'),
+      refunded_amount: refundedAmount,
       items: inv.items,
       currency: inv.currency || 'INR',
       doc_color: inv.theme_color || '#1f4e79',
@@ -5650,6 +5875,9 @@ async function init() {
       await query(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS receipt_urls JSONB`);
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS telecrm_link TEXT`);
       await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS is_advance BOOLEAN DEFAULT false`);
+      await query(`ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS is_refunded BOOLEAN DEFAULT false`);
+      await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS is_refunded BOOLEAN DEFAULT false`);
+      await query(`ALTER TABLE gst_invoices ADD COLUMN IF NOT EXISTS status_before_refund TEXT`);
       await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS can_create_batches BOOLEAN DEFAULT false`);
       await query(`ALTER TABLE exams ADD COLUMN IF NOT EXISTS poc_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL`);
       await query(`
@@ -5693,7 +5921,7 @@ async function init() {
         ON CONFLICT (prefix, fiscal_year) DO UPDATE
         SET last_sequence = GREATEST(gst_invoice_sequences.last_sequence, EXCLUDED.last_sequence)`);
       await query(`ALTER TABLE gst_invoices DROP CONSTRAINT IF EXISTS gst_invoices_status_check`);
-      await query(`ALTER TABLE gst_invoices ADD CONSTRAINT gst_invoices_status_check CHECK (status IN ('paid', 'unpaid', 'cancelled', 'draft', 'sent', 'accepted', 'rejected'))`);
+      await query(`ALTER TABLE gst_invoices ADD CONSTRAINT gst_invoices_status_check CHECK (status IN ('paid', 'unpaid', 'cancelled', 'draft', 'sent', 'accepted', 'rejected', 'refunded'))`);
       await query(`UPDATE users SET joined_date = created_at::date WHERE joined_date IS NULL`);
       const removed = await query('SELECT id FROM users WHERE removed_at IS NOT NULL');
       for (const row of removed.rows) removedUserIds.add(Number(row.id));

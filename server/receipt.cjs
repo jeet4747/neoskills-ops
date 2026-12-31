@@ -91,6 +91,19 @@ function generateReceipt(data) {
   doc.moveTo(margin, y).lineTo(margin + W, y).strokeColor(borderGray).lineWidth(1).stroke();
   y += 12;
 
+  if (data.is_refunded) {
+    const bannerH = 38;
+    doc.roundedRect(margin, y, W, bannerH, 4).fill('#fef2f2').strokeColor('#fca5a5').lineWidth(1).stroke();
+    doc.rect(margin, y, 5, bannerH).fill('#dc2626');
+    doc.font('DejaVu-Bold').fontSize(10).fillColor('#991b1b')
+      .text('REFUNDED — PAYMENT RETURNED TO CANDIDATE', margin + 14, y + 7, { width: W - 28 });
+    doc.font('DejaVu').fontSize(8).fillColor('#7f1d1d').text(
+      `Refunded ${CURRENCY}${formatINR(data.refunded_amount || 0)} · Net received ${CURRENCY}${formatINR(0)}. This document is no longer valid as proof of payment.`,
+      margin + 14, y + 21, { width: W - 28 }
+    );
+    y += bannerH + 12;
+  }
+
   const invoiceDate = data.invoice_date || data.date || '—';
   const dueDate = data.due_date || data.date || '—';
   const billToLines = [data.student_name || '—'];

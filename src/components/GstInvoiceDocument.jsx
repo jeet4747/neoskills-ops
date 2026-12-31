@@ -42,6 +42,7 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
   const docType = normalizeDocType(doc.docType);
   const isQuotation = docType === 'quotation';
   const isInvoice = docType === 'invoice';
+  const isRefunded = isInvoice && (!!form.is_refunded || form.status === 'refunded');
   const heading = isQuotation ? 'QUOTATION' : docType === 'proforma' ? 'PROFORMA INVOICE' : 'TAX INVOICE';
   const numberLabel = isQuotation ? 'Quotation No.' : docType === 'proforma' ? 'Proforma No.' : 'Invoice No.';
   const subtitle = isQuotation ? 'Quotation for Training Services' : docType === 'proforma' ? 'Proforma Invoice for Recipient' : 'Original for Recipient';
@@ -87,6 +88,17 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
           )}
         </section>
 
+        {isRefunded && (
+          <div className="gst-refund-banner">
+            <strong>REFUND ISSUED TO CANDIDATE</strong>
+            <span>
+              {Number(form.refunded_amount) > 0
+                ? `Refunded amount: ${symbol} ${Number(form.refunded_amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Net received: ${symbol} 0.00. This invoice has been refunded in full and is no longer payable.`
+                : 'Payment has been refunded to the candidate in full. This invoice is no longer payable.'}
+            </span>
+          </div>
+        )}
+
         <section className="gst-two">
           <div className="gst-box">
             <h4>BILLED TO</h4>
@@ -101,7 +113,7 @@ export default function GstInvoiceDocument({ form, settings, totals, doc }) {
           <div className="gst-box">
             <h4>DOCUMENT DETAILS</h4>
             <div className="in gst-kv">
-              <div><span>{numberLabel}</span><b>{form.invoice_number || (form.id ? `#${form.id}` : 'Draft')}</b></div>
+              <div><span>{numberLabel}</span><b>{form.invoice_number || (form.id ? `#${form.id}` : 'Auto on save')}</b></div>
               <div><span>Date</span><b>{dateLabel(form.invoice_date)}</b></div>
               {isQuotation && <div><span>Valid Until</span><b>{dateLabel(form.valid_until)}</b></div>}
               <div><span>Reference</span><b>{form.reference || '-'}</b></div>
