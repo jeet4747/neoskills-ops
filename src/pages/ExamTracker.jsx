@@ -124,6 +124,9 @@ export default function ExamTracker() {
   const [pocs, setPocs] = useState([]);
   const [pocsLoading, setPocsLoading] = useState(true);
   const [pocDropdownOpen, setPocDropdownOpen] = useState(false);
+  const [approvalCandidates, setApprovalCandidates] = useState([]);
+  const [approvalsLoading, setApprovalsLoading] = useState(false);
+  const [candidateDropdownOpen, setCandidateDropdownOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -194,7 +197,36 @@ export default function ExamTracker() {
     setEditing(null);
     setForm(blankForm());
     setPocDropdownOpen(false);
+    setCandidateDropdownOpen(false);
     setShowForm(true);
+    loadApprovalCandidates();
+  }
+
+  async function loadApprovalCandidates() {
+    setApprovalsLoading(true);
+    try {
+      const rows = await api.approvals.pending();
+      const unique = new Map();
+      rows.forEach((row) => {
+        if (row.enrollment_id && !unique.has(row.enrollment_id)) unique.set(row.enrollment_id, row);
+      });
+      setApprovalCandidates([...unique.values()]);
+    } catch (error) {
+      toast.error(error.message || 'Failed to load candidates from Approvals');
+    } finally { setApprovalsLoading(false); }
+  }
+
+  function selectApprovalCandidate(candidate) {
+    const matchedPoc = pocs.find((poc) => poc.id === candidate.sales_user_id)
+      || pocs.find((poc) => poc.name.toLowerCase() === String(candidate.salesperson_name || '').trim().toLowerCase());
+    setForm((current) => ({
+      ...current,
+      candidate_name: candidate.student_name || '',
+      exam_module: candidate.course_name || '',
+      poc_name: matchedPoc?.name || candidate.salesperson_name || '',
+      poc_user_id: matchedPoc?.id || (pocsLoading ? candidate.sales_user_id || '' : ''),
+    }));
+    setCandidateDropdownOpen(false);
   }
 
   function openEdit(exam) {
@@ -209,7 +241,9 @@ export default function ExamTracker() {
       exam_location: exam.exam_location || 'Home',
     });
     setPocDropdownOpen(false);
+    setCandidateDropdownOpen(false);
     setShowForm(true);
+    loadApprovalCandidates();
   }
 
   async function deleteExam() {
@@ -229,6 +263,7 @@ export default function ExamTracker() {
     setEditing(null);
     setForm(blankForm());
     setPocDropdownOpen(false);
+    setCandidateDropdownOpen(false);
   }
 
   const fieldClass = 'w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/10';
@@ -249,8 +284,17 @@ export default function ExamTracker() {
       {canManage && showForm && <Card><CardBody>
         <div className="mb-5"><h2 className="text-lg font-semibold text-gray-900">{editing ? 'Edit exam details' : 'Add exam details'}</h2><p className="mt-1 text-sm text-gray-500">Enter the candidate and exam schedule.</p></div>
         <form onSubmit={save} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="space-y-1.5 text-sm font-medium text-gray-700">Candidate name<input required className={fieldClass} value={form.candidate_name} onChange={(e) => setForm({ ...form, candidate_name: e.target.value })} placeholder="Enter candidate name" /></label>
-          <label className="space-y-1.5 text-sm font-medium text-gray-700">Exam module<input required className={fieldClass} value={form.exam_module} onChange={(e) => setForm({ ...form, exam_module: e.target.value })} placeholder="Enter exam module" /></label>
+          <label className="space-y-1.5 text-sm font-medium text-gray-700">Candidate name
+            <span className="relative block">
+              <input required className={`${fieldClass} pr-10`} value={form.candidate_name} onFocus={() => setCandidateDropdownOpen(true)} onBlur={() => window.setTimeout(() => setCandidateDropdownOpen(false), 120)} onChange={(e) => { setForm({ ...form, candidate_name: e.target.value }); setCandidateDropdownOpen(true); }} onKeyDown={(e) => { if (e.key === 'Escape') setCandidateDropdownOpen(false); }} placeholder={approvalsLoading ? 'Loading candidates from Approvals…' : 'Search approval candidates'} />
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setCandidateDropdownOpen((open) => !open)} aria-label="Show candidates from Approvals" aria-expanded={candidateDropdownOpen} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-gray-500 hover:text-brand"><ChevronDown size={17} className={`transition-transform ${candidateDropdownOpen ? 'rotate-180' : ''}`} /></button>
+              {candidateDropdownOpen && <span className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl">
+                {approvalsLoading ? <span className="block px-3 py-2 text-xs text-gray-500">Loading approval candidates…</span> : approvalCandidates.filter((candidate) => [candidate.student_name, candidate.course_name, candidate.salesperson_name].some((value) => String(value || '').toLowerCase().includes(form.candidate_name.trim().toLowerCase()))).length ? approvalCandidates.filter((candidate) => [candidate.student_name, candidate.course_name, candidate.salesperson_name].some((value) => String(value || '').toLowerCase().includes(form.candidate_name.trim().toLowerCase()))).map((candidate) => <button key={candidate.enrollment_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectApprovalCandidate(candidate)} className="block w-full rounded-lg px-3 py-2 text-left transition hover:bg-blue-50"><span className="block truncate text-sm font-semibold text-gray-800">{candidate.student_name}</span><span className="mt-0.5 block truncate text-xs text-gray-500">{candidate.course_name} <span className="mx-1">·</span> POC: {candidate.salesperson_name}</span></button>) : <span className="block px-3 py-2 text-xs text-gray-500">No matching candidates in pending Approvals</span>}
+              </span>}
+            </span>
+            <span className="block text-[11px] font-normal text-gray-400">Choose a candidate to fill the exam module and POC from Approvals.</span>
+          </label>
+          <label className="space-y-1.5 text-sm font-medium text-gray-700">Exam module<input required className={fieldClass} value={form.exam_module} onChange={(e) => setForm({ ...form, exam_module: e.target.value })} placeholder="Filled from Approvals or enter module" /></label>
           <label className="space-y-1.5 text-sm font-medium text-gray-700">Date<input required type="date" className={fieldClass} value={form.exam_date} onChange={(e) => setForm({ ...form, exam_date: e.target.value })} /></label>
           <fieldset className="min-w-0 space-y-1.5"><legend className="text-sm font-medium text-gray-700">Time <span className="text-xs font-normal text-gray-400">12-hour clock</span></legend><div className="grid grid-cols-3 gap-2"><select required className={fieldClass} aria-label="Hour" value={form.time_hour} onChange={(e) => setForm({ ...form, time_hour: e.target.value })}>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0')).map((hour) => <option key={hour} value={hour}>{hour}</option>)}</select><select required className={fieldClass} aria-label="Minute" value={form.time_minute} onChange={(e) => setForm({ ...form, time_minute: e.target.value })}>{Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0')).map((minute) => <option key={minute} value={minute}>{minute}</option>)}</select><select required className={fieldClass} aria-label="AM or PM" value={form.time_period} onChange={(e) => setForm({ ...form, time_period: e.target.value })}><option>AM</option><option>PM</option></select></div></fieldset>
           <label className="space-y-1.5 text-sm font-medium text-gray-700">Name of POC
