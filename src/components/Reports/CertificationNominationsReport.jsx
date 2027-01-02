@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Award, CalendarRange, Download, TrendingUp, Users } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -9,7 +9,7 @@ function localDateString(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-const CHART_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#ea580c', '#db2777', '#65a30d', '#64748b'];
+const CHART_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#ea580c', '#db2777', '#65a30d', '#64748b', '#0891b2', '#9333ea', '#ca8a04'];
 
 function downloadCsv(rows) {
   if (!rows.length) return;
@@ -25,21 +25,30 @@ function downloadCsv(rows) {
 export default function CertificationNominationsReport() {
   const toast = useToast();
   const today = localDateString();
-  const [rangeMode, setRangeMode] = useState('ytd');
+  const [rangeMode, setRangeMode] = useState('month');
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [year, setYear] = useState(today.slice(0, 4));
   const [from, setFrom] = useState(`${today.slice(0, 4)}-01-01`);
   const [to, setTo] = useState(today);
-  const [granularity, setGranularity] = useState('month');
   const [salesUserId, setSalesUserId] = useState('');
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const params = useMemo(() => ({
-    granularity,
-    ...(rangeMode === 'ytd' ? { from: `${today.slice(0, 4)}-01-01`, to: today } : {}),
+  const params = useMemo(() => {
+    const monthYear = Number(month.slice(0, 4));
+    const monthNumber = Number(month.slice(5, 7));
+    const monthLastDay = String(new Date(monthYear, monthNumber, 0).getDate()).padStart(2, '0');
+    const monthEnd = month === today.slice(0, 7) ? today : `${month}-${monthLastDay}`;
+    const yearEnd = year === today.slice(0, 4) ? today : `${year}-12-31`;
+    return ({
+    granularity: rangeMode === 'year' ? 'year' : 'month',
+    ...(rangeMode === 'month' ? { from: `${month}-01`, to: monthEnd } : {}),
+    ...(rangeMode === 'year' ? { from: `${year}-01-01`, to: yearEnd } : {}),
     ...(rangeMode === 'all' ? { to: today } : {}),
     ...(rangeMode === 'custom' ? { from, to } : {}),
     ...(salesUserId ? { sales_user_id: salesUserId } : {}),
-  }), [granularity, rangeMode, from, to, salesUserId, today]);
+    });
+  }, [rangeMode, month, year, from, to, salesUserId, today]);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,50 +60,31 @@ export default function CertificationNominationsReport() {
     return () => { cancelled = true; };
   }, [params, toast]);
 
-  const chartData = useMemo(() => {
-    if (!report) return [];
-    const topNames = report.rows.slice(0, 6).map((row) => row.certification);
-    const grouped = new Map();
-    for (const item of report.trend) {
-      if (!grouped.has(item.period)) grouped.set(item.period, { period: item.period });
-      const row = grouped.get(item.period);
-      const key = topNames.includes(item.certification) ? item.certification : 'Other subjects';
-      row[key] = (row[key] || 0) + Number(item.nominations || 0);
-    }
-    return [...grouped.values()];
-  }, [report]);
-
-  const chartKeys = useMemo(() => {
-    if (!report) return [];
-    const top = report.rows.slice(0, 6).map((row) => row.certification);
-    return report.rows.some((row) => !top.includes(row.certification)) ? [...top, 'Other subjects'] : top;
-  }, [report]);
-
   const summary = report?.summary || {};
-  const rangeLabel = rangeMode === 'ytd' ? 'Year to date'
-    : rangeMode === 'all' ? 'All time'
-      : `${from || 'Start'} to ${to || 'Today'}`;
+  const rangeLabel = rangeMode === 'month' ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+    : rangeMode === 'year' ? year
+      : rangeMode === 'all' ? 'All time'
+        : `${from || 'Start'} to ${to || 'Today'}`;
 
   return (
     <div className="space-y-4">
       <Card>
-        <CardBody className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
+        <CardBody className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-gray-500">Date range</label>
+            <label className="mb-1 block text-[11px] font-medium text-gray-500">Report period</label>
             <select className="input-field text-xs py-2" value={rangeMode} onChange={(event) => setRangeMode(event.target.value)}>
-              <option value="ytd">January 1 to today</option>
+              <option value="month">Monthly report</option>
+              <option value="year">Yearly report</option>
               <option value="all">All time</option>
               <option value="custom">Custom range</option>
             </select>
           </div>
+          {rangeMode === 'month' && <div><label className="mb-1 block text-[11px] font-medium text-gray-500">Select month</label><input type="month" className="input-field text-xs py-2" value={month} max={today.slice(0, 7)} onChange={(event) => setMonth(event.target.value)} /></div>}
+          {rangeMode === 'year' && <div><label className="mb-1 block text-[11px] font-medium text-gray-500">Select year</label><select className="input-field text-xs py-2" value={year} onChange={(event) => setYear(event.target.value)}>{Array.from({ length: 12 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map((optionYear) => <option key={optionYear}>{optionYear}</option>)}</select></div>}
           {rangeMode === 'custom' && <>
             <div><label className="mb-1 block text-[11px] font-medium text-gray-500">From</label><input type="date" className="input-field text-xs py-2" value={from} max={to || today} onChange={(event) => setFrom(event.target.value)} /></div>
             <div><label className="mb-1 block text-[11px] font-medium text-gray-500">To</label><input type="date" className="input-field text-xs py-2" value={to} min={from || undefined} max={today} onChange={(event) => setTo(event.target.value)} /></div>
           </>}
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-gray-500">Group by</label>
-            <select className="input-field text-xs py-2" value={granularity} onChange={(event) => setGranularity(event.target.value)}><option value="month">Monthly</option><option value="year">Yearly</option></select>
-          </div>
           <div>
             <label className="mb-1 block text-[11px] font-medium text-gray-500">POC</label>
             <select className="input-field text-xs py-2" value={salesUserId} onChange={(event) => setSalesUserId(event.target.value)}><option value="">All POCs</option>{(report?.pocs || []).map((poc) => <option key={poc.id} value={poc.id}>{poc.name}</option>)}</select>
@@ -111,18 +101,20 @@ export default function CertificationNominationsReport() {
 
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-          <div><h3 className="font-semibold text-gray-900">Certification demand by {granularity === 'month' ? 'month' : 'year'}</h3><p className="mt-0.5 text-xs text-gray-400">{rangeLabel} · average includes zero-nomination months</p></div>
+          <div><h3 className="font-semibold text-gray-900">Nominations by certification</h3><p className="mt-0.5 text-xs text-gray-400">{rangeLabel} · horizontal bars rank subjects by nomination count</p></div>
           <button type="button" onClick={() => downloadCsv(report?.rows || [])} disabled={!report?.rows?.length} className="btn-ghost inline-flex items-center gap-1.5 text-sm disabled:opacity-40"><Download size={14} />Export CSV</button>
         </CardHeader>
         <CardBody className="pt-0">
-          {loading ? <div className="h-72 animate-pulse rounded-xl bg-gray-50" /> : chartData.length ? <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%"><BarChart data={chartData} margin={{ top: 8, right: 14, left: -18, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
-              <XAxis dataKey="period" tick={{ fontSize: 11 }} interval={chartData.length > 14 ? Math.ceil(chartData.length / 12) : 0} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              {chartKeys.map((key, index) => <Bar key={key} dataKey={key} stackId="nominations" fill={CHART_COLORS[index % CHART_COLORS.length]} radius={index === chartKeys.length - 1 ? [3, 3, 0, 0] : undefined} />)}
+          {loading ? <div className="h-72 animate-pulse rounded-xl bg-gray-50" /> : report?.rows?.length ? <div className="w-full" style={{ height: Math.max(270, report.rows.length * 42) }}>
+            <ResponsiveContainer width="100%" height="100%"><BarChart data={report.rows} layout="vertical" margin={{ top: 8, right: 30, left: 8, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e7eb" />
+              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+              <YAxis type="category" dataKey="certification" width={160} tick={{ fontSize: 11, fill: '#475569' }} tickLine={false} axisLine={false} />
+              <Tooltip formatter={(value) => [Number(value).toLocaleString(), 'Nominations']} />
+              <Bar dataKey="nominations" name="Nominations" radius={[0, 7, 7, 0]} barSize={24}>
+                {report.rows.map((row, index) => <Cell key={row.certification} fill={CHART_COLORS[index % CHART_COLORS.length]} />)}
+                <LabelList dataKey="nominations" position="right" style={{ fill: '#334155', fontSize: 11, fontWeight: 600 }} />
+              </Bar>
             </BarChart></ResponsiveContainer>
           </div> : <div className="py-16 text-center text-sm text-gray-500">No nominations found for this range.</div>}
         </CardBody>
