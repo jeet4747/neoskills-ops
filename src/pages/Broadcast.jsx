@@ -12,7 +12,7 @@ export default function Broadcast() {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
 
-  if (!readOnly && user?.email !== 'contact@neoskills.co.in') {
+  if (!readOnly && user?.email !== 'contact@neoskills.co.in' && user?.account_role !== 'tech_support') {
     return (
       <div className="flex items-center justify-center h-64">
         <p className="text-gray-400">Access restricted</p>

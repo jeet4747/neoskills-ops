@@ -74,8 +74,8 @@ export default function Sidebar({ open, onClose }) {
 
   // Tech Support can see every option, but the backend enforces read-only.
   const items = navItems.filter((item) =>
-    (item.roles.includes(user?.role) || (user?.role === 'tech_support' && item.to !== '/certificate-generator'))
-      && (!item.ids || item.ids.includes(user?.id))
+    (item.roles.includes(user?.role) || user?.account_role === 'tech_support')
+      && (!item.ids || item.ids.includes(user?.id) || user?.account_role === 'tech_support')
   );
 
   return (
@@ -158,7 +158,7 @@ export default function Sidebar({ open, onClose }) {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-white truncate">{user?.name}</p>
-              <p className="text-xs text-white/50 capitalize">{user?.role === 'sales' ? 'Counsellor' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : user?.role === 'tech_support' ? 'Tech Support' : 'Admin'}</p>
+              <p className="text-xs text-white/50 capitalize">{user?.account_role === 'tech_support' ? 'Tech Support' : user?.role === 'sales' ? 'Counsellor' : user?.role === 'manager' ? 'Manager' : user?.role === 'ops' ? 'Operations' : user?.role === 'hr' ? 'Human Resources' : 'Admin'}</p>
             </div>
           </div>
           <button

@@ -27,7 +27,7 @@ import ExamTracker from './pages/ExamTracker';
 import AppLayout from './components/Layout/AppLayout';
 import ChristmasSeason from './components/festive/ChristmasSeason';
 
-function ProtectedRoute({ children, roles, ids, allowReadOnly = true }) {
+function ProtectedRoute({ children, roles, ids }) {
   const { user, loading } = useAuth();
   if (loading) {
     return (
@@ -37,12 +37,11 @@ function ProtectedRoute({ children, roles, ids, allowReadOnly = true }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  // Tech Support has read-only access to every screen.
-  const readOnlyRole = user.role === 'tech_support';
-  if ((!readOnlyRole || !allowReadOnly) && roles && !roles.includes(user.role)) {
+  const techSupportAdmin = user.account_role === 'tech_support';
+  if (!techSupportAdmin && roles && !roles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
-  if ((!readOnlyRole || !allowReadOnly) && ids && !ids.includes(user.id)) {
+  if (!techSupportAdmin && ids && !ids.includes(user.id)) {
     return <Navigate to="/" replace />;
   }
   return children;

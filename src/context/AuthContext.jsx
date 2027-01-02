@@ -3,6 +3,11 @@ import { auth } from '../services/api';
 
 const AuthContext = createContext(null);
 
+function withAccessRole(user) {
+  if (!user || user.role !== 'tech_support') return user;
+  return { ...user, account_role: 'tech_support', role: 'admin' };
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -11,7 +16,7 @@ export function AuthProvider({ children }) {
     const token = localStorage.getItem('token');
     if (token) {
       auth.me()
-        .then((u) => setUser(u))
+        .then((u) => setUser(withAccessRole(u)))
         .catch(() => localStorage.removeItem('token'))
         .finally(() => setLoading(false));
     } else {
@@ -22,7 +27,7 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     const res = await auth.login(email, password);
     localStorage.setItem('token', res.token);
-    setUser(res.user);
+    setUser(withAccessRole(res.user));
     return res;
   };
 
@@ -35,9 +40,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
-  // Tech Support is a company-wide read-only role: every screen is visible,
-  // but no business data can be created, edited or deleted.
-  const readOnly = user?.role === 'tech_support';
+  const readOnly = false;
 
   return (
     <AuthContext.Provider value={{ user, loading, login, register, logout, readOnly }}>

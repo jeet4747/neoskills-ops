@@ -148,7 +148,7 @@ export default function AppLayout() {
               </span>
               <span className="hidden sm:block text-left leading-tight">
                 <span className="block max-w-[120px] truncate text-xs font-semibold text-ink">{user?.name}</span>
-                <span className="block text-[10px] text-slate-400">{roleLabel(user?.role)}</span>
+                <span className="block text-[10px] text-slate-400">{roleLabel(user?.account_role || user?.role)}</span>
               </span>
               <ChevronDown size={14} className={`text-slate-400 transition ${profileOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -158,7 +158,7 @@ export default function AppLayout() {
                   <p className="truncate text-sm font-semibold text-ink">{user?.name}</p>
                   <p className="truncate text-xs text-slate-400">{user?.email}</p>
                   <span className="mt-1.5 inline-flex rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand">
-                    {roleLabel(user?.role)}
+                    {roleLabel(user?.account_role || user?.role)}
                   </span>
                 </div>
                 <div className="p-1.5">
