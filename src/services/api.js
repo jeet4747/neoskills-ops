@@ -151,6 +151,7 @@ export const api = {
   },
   approvals: {
     pending: () => request('/approvals/pending'),
+    candidates: () => request('/approvals/candidates'),
     approve: (id) => request(`/approvals/${id}/approve`, { method: 'POST' }),
     reject: (id, reason) =>
       request(`/approvals/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),

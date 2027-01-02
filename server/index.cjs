@@ -2337,6 +2337,25 @@ app.post('/api/approvals/:id/reject', auth(['admin', 'manager', 'ops']), async (
   }
 });
 
+app.get('/api/approvals/candidates', auth(['admin', 'manager', 'ops', 'tech_support']), async (req, res) => {
+  try {
+    const result = await query(
+      `SELECT e.id AS enrollment_id, s.name AS student_name, e.course_name,
+              e.sales_user_id, u.name AS salesperson_name,
+              CASE WHEN BOOL_OR(p.status = 'pending_approval') THEN 'Pending approval' ELSE 'Approved' END AS approval_status,
+              MAX(COALESCE(p.approved_at, p.created_at)) AS approval_date
+       FROM payments p
+       JOIN enrollments e ON e.id = p.enrollment_id
+       JOIN students s ON s.id = e.student_id
+       JOIN users u ON u.id = e.sales_user_id
+       WHERE p.status IN ('pending_approval', 'approved')
+       GROUP BY e.id, e.course_name, e.sales_user_id, s.id, u.name
+       ORDER BY s.name, e.course_name`
+    );
+    res.json(result.rows);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/approvals/pending', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
     const role = req.user.role;
