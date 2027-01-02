@@ -4616,6 +4616,12 @@ app.get('/api/reports/certification-nominations', auth(['admin', 'manager', 'ops
       `SELECT id, TRIM(name) AS name FROM users
        WHERE role = 'sales' AND status = 'active' AND removed_at IS NULL ORDER BY TRIM(name)`
     );
+    const years = await query(
+      `SELECT DISTINCT EXTRACT(YEAR FROM created_at)::int AS year
+       FROM enrollments
+       WHERE status IN ('active', 'completed', 'waiting_approval')
+       ORDER BY year DESC`
+    );
     const total = Number(range.rows[0]?.total || 0);
     const start = from || range.rows[0]?.first_date;
     const end = to || range.rows[0]?.last_date;
@@ -4640,6 +4646,7 @@ app.get('/api/reports/certification-nominations', auth(['admin', 'manager', 'ops
       rows,
       trend: trend.rows,
       pocs: pocs.rows,
+      years: years.rows.map((row) => row.year),
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
