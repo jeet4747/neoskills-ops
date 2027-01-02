@@ -194,6 +194,10 @@ export const api = {
       request(`/batches/${id}/members/${enrollmentId}`, { method: 'DELETE' }),
   },
   reports: {
+    certificationNominations: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return request(`/reports/certification-nominations${q ? `?${q}` : ''}`);
+    },
     salesperson: (params = {}) => {
       const q = new URLSearchParams(params).toString();
       return request(`/reports/salesperson${q ? `?${q}` : ''}`);

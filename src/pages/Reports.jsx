@@ -12,6 +12,7 @@ import AnnualPendingReport from '../components/Reports/AnnualPendingReport';
 import SmeReport from '../components/Reports/SmeReport';
 import CompanyAuditReport from '../components/Reports/CompanyAuditReport';
 import SalespersonMatrix from '../components/Reports/SalespersonMatrix';
+import CertificationNominationsReport from '../components/Reports/CertificationNominationsReport';
 
 const EMPTY_FILTERS = { category: '', status: '', from: '', to: '', sales_user_id: '' };
 
@@ -112,6 +113,7 @@ export default function Reports() {
     { key: 'annual', label: 'Annual Pending Payments' },
     { key: 'sme', label: 'SME' },
     { key: 'company', label: 'CA Audit (Company-wise)' },
+    { key: 'nominations', label: 'Certification Nominations' },
   ];
 
   const categoryCols = [
@@ -242,6 +244,8 @@ export default function Reports() {
         <SmeReport data={smeData} loading={loadingSme} />
       ) : activeTab === 'company' ? (
         <CompanyAuditReport />
+      ) : activeTab === 'nominations' ? (
+        <CertificationNominationsReport />
       ) : activeTab === 'salesperson' ? (
         <Card>
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

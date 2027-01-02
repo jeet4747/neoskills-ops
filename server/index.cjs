@@ -4559,6 +4559,91 @@ app.delete('/api/hiring/candidates/:id', auth(), hiringOnly, async (req, res) =>
   }
 });
 
+app.get('/api/reports/certification-nominations', auth(['admin', 'manager', 'ops', 'tech_support']), async (req, res) => {
+  try {
+    const { from, to, sales_user_id, granularity = 'month' } = req.query;
+    if ((from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)))
+      return res.status(400).json({ error: 'Dates must use YYYY-MM-DD format' });
+    if (from && to && from > to)
+      return res.status(400).json({ error: 'Start date must be before end date' });
+
+    const params = [];
+    const conditions = ["e.status IN ('active', 'completed', 'waiting_approval')"];
+    if (from) { params.push(from); conditions.push(`e.created_at::date >= $${params.length}::date`); }
+    if (to) { params.push(to); conditions.push(`e.created_at::date <= $${params.length}::date`); }
+    if (sales_user_id) { params.push(parseInt(sales_user_id, 10)); conditions.push(`e.sales_user_id = $${params.length}`); }
+    const where = conditions.join(' AND ');
+    const certification = `CASE
+      WHEN e.course_name ILIKE '%pmp%' OR e.course_name ILIKE '%project management professional%' OR e.course_name ILIKE '%project management%' THEN 'PMP'
+      WHEN e.course_name ILIKE '%itil%' THEN 'ITIL'
+      WHEN e.course_name ILIKE '%aws%' OR e.course_name ILIKE '%amazon web services%' THEN 'AWS'
+      WHEN e.course_name ILIKE '%azure%' OR e.course_name ILIKE 'az-%' THEN 'Microsoft Azure'
+      WHEN e.course_name ILIKE '%google cloud%' OR e.course_name ILIKE '%gcp%' THEN 'Google Cloud'
+      WHEN e.course_name ILIKE '%prince2%' OR e.course_name ILIKE '%prince 2%' THEN 'PRINCE2'
+      WHEN e.course_name ILIKE '%cissp%' THEN 'CISSP'
+      WHEN e.course_name ILIKE '%cisa%' THEN 'CISA'
+      WHEN e.course_name ILIKE '%cism%' THEN 'CISM'
+      WHEN e.course_name ILIKE '%security+%' OR e.course_name ILIKE '%cyber security%' OR e.course_name ILIKE '%cybersecurity%' THEN 'Cybersecurity'
+      WHEN e.course_name ILIKE '%scrum%' OR e.course_name ILIKE '%psm%' OR e.course_name ILIKE '%csm%' THEN 'Scrum'
+      WHEN e.course_name ILIKE '%six sigma%' OR e.course_name ILIKE '%six-sigma%' THEN 'Six Sigma'
+      WHEN e.course_name ILIKE '%ccna%' OR e.course_name ILIKE '%ccnp%' OR e.course_name ILIKE '%cisco%' THEN 'Cisco'
+      WHEN e.course_name ILIKE '%oracle%' THEN 'Oracle'
+      ELSE COALESCE(NULLIF(TRIM(e.course_name), ''), 'Unspecified')
+    END`;
+    const totals = await query(
+      `SELECT ${certification} AS certification, COUNT(*)::int AS nominations
+       FROM enrollments e WHERE ${where}
+       GROUP BY ${certification} ORDER BY nominations DESC, certification`,
+      params
+    );
+    const trendBucket = granularity === 'year' ? "date_trunc('year', e.created_at)" : "date_trunc('month', e.created_at)";
+    const trendFormat = granularity === 'year' ? 'YYYY' : 'YYYY-MM';
+    const trend = await query(
+      `SELECT to_char(${trendBucket}, '${trendFormat}') AS period,
+              ${certification} AS certification, COUNT(*)::int AS nominations
+       FROM enrollments e WHERE ${where}
+       GROUP BY ${trendBucket}, ${certification}
+       ORDER BY ${trendBucket}, certification`,
+      params
+    );
+    const range = await query(
+      `SELECT MIN(e.created_at::date)::text AS first_date, MAX(e.created_at::date)::text AS last_date,
+              COUNT(*)::int AS total
+       FROM enrollments e WHERE ${where}`,
+      params
+    );
+    const pocs = await query(
+      `SELECT id, TRIM(name) AS name FROM users
+       WHERE role = 'sales' AND status = 'active' AND removed_at IS NULL ORDER BY TRIM(name)`
+    );
+    const total = Number(range.rows[0]?.total || 0);
+    const start = from || range.rows[0]?.first_date;
+    const end = to || range.rows[0]?.last_date;
+    const months = start && end
+      ? Math.max(1, (Number(end.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(end.slice(5, 7)) - Number(start.slice(5, 7)) + 1)
+      : 0;
+    const rows = totals.rows.map((row) => ({
+      ...row,
+      share: total ? Math.round(Number(row.nominations) * 1000 / total) / 10 : 0,
+      monthly_average: months ? Math.round(Number(row.nominations) * 10 / months) / 10 : 0,
+    }));
+    res.json({
+      summary: {
+        total_nominations: total,
+        certification_count: rows.length,
+        top_certification: rows[0]?.certification || '',
+        monthly_average: months ? Math.round(total * 10 / months) / 10 : 0,
+        months_in_range: months,
+        first_date: range.rows[0]?.first_date || null,
+        last_date: range.rows[0]?.last_date || null,
+      },
+      rows,
+      trend: trend.rows,
+      pocs: pocs.rows,
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/reports/salesperson', auth(['admin', 'manager', 'ops']), async (req, res) => {
   try {
     const m = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
